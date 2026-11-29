@@ -1,0 +1,10 @@
+# 本地保留的历史 Word 文档和评估材料
+/*.docx
+/assets/
+/GEO 开发计划.md
+/GEO 优化平台建设规划.md
+/outputs/*
+!/outputs/geo-ui-demo/
+~$*
+.env
+.env.*
