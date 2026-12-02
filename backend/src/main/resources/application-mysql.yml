@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: "${GEO_DB_URL:jdbc:mysql://127.0.0.1:3306/geo_monitor_dev?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}"
+    username: ${GEO_DB_USER:geo_monitor_dev}
+    password: ${GEO_DB_PASSWORD}
+  flyway:
+    enabled: true
+    clean-disabled: true

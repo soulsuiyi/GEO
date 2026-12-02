@@ -37,4 +37,22 @@ npm run dev
 
 打开 Vite 打印的本地地址（默认 `http://127.0.0.1:5173`）。工作台通过 Vite 代理访问后端的 `/api/v1/health`。后端默认监听 `127.0.0.1:8080`。如调整后端端口，请同时设置 `GEO_SERVER_PORT` 和前端的 `GEO_API_TARGET`。
 
-构建命令分别为 `mvn package` 和 `npm run build`，在各自目录运行。工程骨架可直接启动，MySQL、Redis、登录和品牌业务接入后另行配置。
+构建命令分别为 `mvn package` 和 `npm run build`，在各自目录运行。默认配置可在没有 MySQL 的环境下启动健康检查。
+
+### 使用本地 MySQL
+
+本地开发使用 MySQL 8.4.11。由管理员创建空库 `geo_monitor_dev` 和该库专用账号，授予库内读写及迁移所需的 DDL 权限。应用使用专用账号。启用 `mysql` 配置后，Spring Boot 启动时运行 `backend/src/main/resources/db/migration/` 下的 Flyway 迁移。请使用空库初始化，已有迁移的开发库可直接重启。
+
+在后端终端设置以下环境变量。将密码从本地凭据管理位置载入，避免把密码写进命令历史或版本库。
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'mysql'
+$env:GEO_DB_USER = 'geo_monitor_dev'
+$env:GEO_DB_PASSWORD = Read-Host 'MySQL 开发账号密码' -MaskInput
+cd backend
+mvn spring-boot:run
+```
+
+本工作区初始化时生成的密码保存在 Git 忽略的根目录 `.env.mysql.local`。如使用该文件，可在仓库根目录通过 `$env:GEO_DB_PASSWORD = (Get-Content -LiteralPath .env.mysql.local -Raw).Trim() -replace '^GEO_DB_PASSWORD=', ''` 载入密码，再启动后端。
+
+默认连接 `127.0.0.1:3306/geo_monitor_dev`，要求 TLS。需要连接其他开发实例时，通过 `GEO_DB_URL` 覆盖连接地址。Redis 留待队列联调时接入。
