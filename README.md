@@ -56,3 +56,17 @@ mvn spring-boot:run
 本工作区初始化时生成的密码保存在 Git 忽略的根目录 `.env.mysql.local`。如使用该文件，可在仓库根目录通过 `$env:GEO_DB_PASSWORD = (Get-Content -LiteralPath .env.mysql.local -Raw).Trim() -replace '^GEO_DB_PASSWORD=', ''` 载入密码，再启动后端。
 
 默认连接 `127.0.0.1:3306/geo_monitor_dev`，要求 TLS。需要连接其他开发实例时，通过 `GEO_DB_URL` 覆盖连接地址。Redis 留待队列联调时接入。
+
+### 首次登录与模拟联调
+
+在同一个后端终端，启动前额外设置以下环境变量。平台管理员只在库中没有平台管理员时创建。初始密码至少 12 个字符，创建后可从环境变量删除。
+
+```powershell
+$env:GEO_BOOTSTRAP_ADMIN_LOGIN = 'geo-platform-admin'
+$env:GEO_BOOTSTRAP_ADMIN_PASSWORD = Read-Host '首次平台管理员密码' -MaskInput
+$env:GEO_SIMULATION_ENABLED = 'true'
+```
+
+登录平台管理员后先开通企业和初始企业管理员，再用企业管理员创建品牌及成员。模拟诊断、候选题和采集结果都使用本地样本。后端开启数据库配置后会自动应用迁移。完整步骤见 [一期模拟联调操作手册](docs/一期模拟联调操作手册.docx)。
+
+本地单进程可使用启动时生成的 JWT 签名密钥。如需多个应用实例共用登录，请设置相同且保密的 `GEO_JWT_SECRET`，其值应为至少 32 个随机字节的 Base64 字符串。对外环境使用 HTTPS，并由受信任的入口传递协议。
