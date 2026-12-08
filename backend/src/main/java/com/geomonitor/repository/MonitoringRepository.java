@@ -1,0 +1,276 @@
+package com.geomonitor.repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.geomonitor.dto.DiagnosisReportResponse;
+import com.geomonitor.dto.MonitoringResultResponse;
+import com.geomonitor.dto.MonitoringTrendResponse;
+import com.geomonitor.entity.MonitoringPlan;
+import com.geomonitor.entity.MonitoringGap;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@Profile("mysql")
+public class MonitoringRepository {
+    private final JdbcClient db;
+
+    public MonitoringRepository(JdbcClient db) {
+        this.db = db;
+    }
+
+    public List<DiagnosisReportResponse> reports(long enterpriseId, long brandId) {
+        return db.sql("""
+                SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot
+                FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
+                  AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
+                WHERE r.enterprise_id=? AND r.brand_id=? ORDER BY r.id DESC LIMIT 100
+                """).params(enterpriseId, brandId).query(DiagnosisReportResponse.class).list();
+    }
+
+    public List<MonitoringResultResponse> results(long enterpriseId, long brandId, long batchId) {
+        return db.sql("""
+                SELECT r.id,p.name AS platform,r.source_layer,r.question_snapshot,r.answer_full_text,r.captured_at,
+                       ci.source_url,ci.cited_snippet
+                FROM monitor_result r JOIN monitor_task t ON t.id=r.task_id AND t.enterprise_id=r.enterprise_id
+                     AND t.brand_id=r.brand_id
+                JOIN platform_channel c ON c.id=t.channel_id JOIN platform p ON p.id=c.platform_id
+                LEFT JOIN monitor_citation ci ON ci.result_id=r.id AND ci.sequence_no=1
+                WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=? ORDER BY r.id
+                """).params(enterpriseId, brandId, batchId).query(MonitoringResultResponse.class).list();
+    }
+
+    public List<MonitoringTrendResponse> trends(long enterpriseId, long brandId, String ruleVersion) {
+        return db.sql("""
+                SELECT DATE(r.captured_at) AS day,p.name AS platform,r.source_layer,
+                    COUNT(DISTINCT t.question_id) AS samples,
+                    COUNT(DISTINCT CASE WHEN a.mentioned THEN t.question_id END) AS mentioned,
+                    COUNT(DISTINCT CASE WHEN a.recommended THEN t.question_id END) AS recommended
+                FROM monitor_result r JOIN monitor_task t ON t.id=r.task_id AND t.enterprise_id=r.enterprise_id
+                     AND t.brand_id=r.brand_id
+                JOIN platform_channel c ON c.id=t.channel_id JOIN platform p ON p.id=c.platform_id
+                JOIN result_assessment a ON a.result_id=r.id AND a.rule_version=?
+                WHERE r.enterprise_id=? AND r.brand_id=? AND r.captured_at>=UTC_DATE()-INTERVAL 29 DAY
+                GROUP BY DATE(r.captured_at),p.name,r.source_layer ORDER BY day DESC,p.name,r.source_layer
+                """).params(ruleVersion, enterpriseId, brandId).query(MonitoringTrendResponse.class).list();
+    }
+
+    public List<MonitoringGap> gaps(long enterpriseId, long brandId, long batchId) {
+        return db.sql("""
+                SELECT g.id,g.result_id,g.gap_type,g.description,g.evidence_excerpt
+                FROM gap_finding g JOIN monitor_result r ON r.id=g.result_id
+                JOIN monitor_task t ON t.id=r.task_id AND t.enterprise_id=r.enterprise_id AND t.brand_id=r.brand_id
+                WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=? ORDER BY g.id DESC
+                """).params(enterpriseId, brandId, batchId).query(MonitoringGap.class).list();
+    }
+
+    public Optional<String> answer(long enterpriseId, long brandId, long batchId, long resultId) {
+        return db.sql("""
+                SELECT r.answer_full_text FROM monitor_result r JOIN monitor_task t ON t.id=r.task_id
+                AND t.enterprise_id=r.enterprise_id AND t.brand_id=r.brand_id
+                WHERE r.id=? AND r.enterprise_id=? AND r.brand_id=? AND t.batch_id=?
+                """).params(resultId, enterpriseId, brandId, batchId).query(String.class)
+                .optional();
+    }
+
+    public void insertGap(long resultId, String gapType, String description, String evidence, long userId) {
+        db.sql("""
+                INSERT INTO gap_finding(result_id,gap_type,description,evidence_excerpt,created_by) VALUES (?,?,?,?,?)
+                """).params(resultId, gapType, description, evidence, userId).update();
+    }
+
+    public List<MonitoringPlan> plans(long enterpriseId, long brandId) {
+        return db.sql("""
+                SELECT id,name,source_report_id,interval_days,status,next_run_at
+                FROM monitor_plan WHERE enterprise_id=? AND brand_id=? ORDER BY id DESC
+                """).params(enterpriseId, brandId).query(MonitoringPlan.class).list();
+    }
+
+    public List<Long> batchQuestionIds(long enterpriseId, long brandId, long batchId) {
+        return db.sql("""
+                    SELECT DISTINCT question_id FROM monitor_task
+                    WHERE enterprise_id=? AND brand_id=? AND batch_id=?
+                    """).params(enterpriseId, brandId, batchId).query(Long.class).list();
+    }
+
+    public List<Long> batchChannelIds(long enterpriseId, long brandId, long batchId) {
+        return db.sql("""
+                    SELECT DISTINCT channel_id FROM monitor_task
+                    WHERE enterprise_id=? AND brand_id=? AND batch_id=?
+                    """).params(enterpriseId, brandId, batchId).query(Long.class).list();
+    }
+
+    public long insertPlan(long enterpriseId, long brandId, long userId, String name, Long sourceReportId,
+                           String questionIds, String channelIds, int intervalDays, LocalDateTime nextRunAt) {
+        var key = new GeneratedKeyHolder();
+        db.sql("""
+                INSERT INTO monitor_plan(enterprise_id,brand_id,name,source_report_id,question_ids,channel_ids,
+                    interval_days,next_run_at,created_by)
+                VALUES (:enterprise,:brand,:name,:report,:questions,:channels,:interval,:next,:actor)
+                """).param("enterprise",enterpriseId).param("brand",brandId).param("name", name)
+                .param("report", sourceReportId).param("questions", questionIds).param("channels", channelIds)
+                .param("interval", intervalDays).param("next", nextRunAt)
+                .param("actor", userId).update(key,"id");
+        return key.getKey().longValue();
+    }
+
+    public void updatePlanStatus(long enterpriseId, long brandId, long id, String status) {
+        db.sql("UPDATE monitor_plan SET status=? WHERE enterprise_id=? AND brand_id=? AND id=?")
+                .params(status, enterpriseId, brandId, id).update();
+    }
+
+    public List<DuePlan> duePlans() {
+        return db.sql("""
+                SELECT p.id,p.enterprise_id,p.brand_id,p.created_by FROM monitor_plan p
+                JOIN brand b ON b.enterprise_id=p.enterprise_id AND b.id=p.brand_id AND b.status='ACTIVE'
+                JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
+                WHERE p.status='ACTIVE' AND p.next_run_at<=UTC_TIMESTAMP(6)
+                ORDER BY p.next_run_at LIMIT 12
+                """).query(DuePlan.class).list();
+    }
+
+    public boolean lockActiveBrand(long enterpriseId, long brandId) {
+        return db.sql("""
+                SELECT b.id FROM brand b JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
+                WHERE b.id=? AND b.enterprise_id=? AND b.status='ACTIVE' FOR UPDATE
+                """).params(brandId, enterpriseId).query(Long.class).optional().isPresent();
+    }
+
+    public void updateNextRun(long enterpriseId, long brandId, long id, LocalDateTime nextRunAt) {
+        db.sql("UPDATE monitor_plan SET next_run_at=? WHERE id=? AND enterprise_id=? AND brand_id=?")
+                .params(nextRunAt, id, enterpriseId, brandId).update();
+    }
+
+    public long insertBatch(long enterprise, long brand, Long planId, String trigger, LocalDateTime time) {
+        var batchKey = new GeneratedKeyHolder();
+        db.sql("""
+                INSERT INTO monitor_batch(enterprise_id,brand_id,trigger_type,batch_key,window_start,window_end,plan_id)
+                VALUES (:enterprise,:brand,:trigger,:key,:start,:end,:plan)
+                """).param("enterprise",enterprise).param("brand",brand).param("trigger", trigger)
+                .param("key", UUID.randomUUID().toString()).param("start", time).param("end", time.plusSeconds(1))
+                .param("plan", planId).update(batchKey,"id");
+        return batchKey.getKey().longValue();
+    }
+
+    public long insertReport(long enterprise, long brand, long actor, long batch, LocalDateTime time,
+                             String ruleVersion, String coverageSnapshot, String metricsSnapshot) {
+        var report = new GeneratedKeyHolder();
+        db.sql("""
+                INSERT INTO baseline_report(enterprise_id,brand_id,window_start,window_end,rule_version,coverage_snapshot,
+                    metrics_snapshot,status,created_by,batch_id)
+                VALUES (?,?,?,?,?,?,?,'READY',?,?)
+                """).params(enterprise, brand, time, time.plusSeconds(1), ruleVersion,
+                    coverageSnapshot, metricsSnapshot, actor, batch).update(report,"id");
+        return report.getKey().longValue();
+    }
+
+    public List<Fact> activeFacts(long enterprise, long brand, long questionId) {
+        return db.sql("""
+                SELECT r.id,r.fact_content FROM question_fact f JOIN brand_knowledge k
+                  ON k.id=f.knowledge_id AND k.brand_id=f.brand_id AND k.enterprise_id=f.enterprise_id
+                JOIN knowledge_revision r ON r.knowledge_id=k.id AND r.status='APPROVED'
+                WHERE f.enterprise_id=? AND f.brand_id=? AND f.question_id=?
+                AND (r.effective_at IS NULL OR r.effective_at<=UTC_TIMESTAMP(6))
+                AND r.revision_no=(SELECT MAX(x.revision_no) FROM knowledge_revision x
+                    WHERE x.knowledge_id=k.id AND x.status='APPROVED'
+                    AND (x.effective_at IS NULL OR x.effective_at<=UTC_TIMESTAMP(6)))
+                AND (r.expires_at IS NULL OR r.expires_at>UTC_TIMESTAMP(6)) ORDER BY r.id
+                """).params(enterprise, brand, questionId).query(Fact.class).list();
+    }
+
+    public long insertSimulatedResult(long enterprise, long brand, long batch, LocalDateTime time, Channel channel,
+                                      Question question, String factSnapshot, String samplingSnapshot,
+                                      String answer, String ruleVersion) {
+        var taskKey = new GeneratedKeyHolder();
+        db.sql("""
+                INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,
+                    status,started_at,completed_at,outcome_code,query_params)
+                VALUES (?,?,?,?,?,1,?,'SUCCEEDED',?,?,'SIMULATED',JSON_OBJECT('simulated',true))
+                """).params(enterprise,brand,batch,question.id(),channel.id(),time,time,time).update(taskKey,"id");
+        long task = taskKey.getKey().longValue();
+        db.sql("""
+                INSERT INTO monitor_attempt(task_id,attempt_no,status,started_at,finished_at,duration_ms)
+                VALUES (?,1,'SUCCEEDED',?,?,0)
+                """).params(task, time, time).update();
+        var resultKey = new GeneratedKeyHolder();
+        db.sql("""
+                INSERT INTO monitor_result(enterprise_id,brand_id,task_id,source_layer,capture_method,question_snapshot,
+                    standard_answer_snapshot,fact_versions_snapshot,sampling_snapshot,answer_full_text,model_version,captured_at)
+                VALUES (:enterprise,:brand,:task,:layer,'SIMULATED',:question,:standard,:facts,:config,:answer,:model,:time)
+                """).param("enterprise",enterprise).param("brand",brand).param("task",task).param("layer", channel.layer())
+                .param("question", question.questionText()).param("standard", question.standardAnswer()).param("facts", factSnapshot)
+                .param("config", samplingSnapshot).param("answer", answer)
+                .param("model", ruleVersion).param("time", time).update(resultKey,"id");
+        return resultKey.getKey().longValue();
+    }
+
+    public long insertAssessment(long result, String ruleVersion, boolean mentioned, boolean recommended) {
+        var assessmentKey = new GeneratedKeyHolder();
+        db.sql("INSERT INTO result_assessment(result_id,rule_version,mentioned,recommended) VALUES (?,?,?,?)")
+                .params(result, ruleVersion, mentioned, recommended).update(assessmentKey,"id");
+        return assessmentKey.getKey().longValue();
+    }
+
+    public void insertSimulatedFactCheck(long assessmentId, long revisionId, boolean accurate) {
+        db.sql("INSERT INTO fact_check(assessment_id,revision_id,verdict,evidence_excerpt) VALUES (?,?,?,?)")
+                .params(assessmentId, revisionId, accurate?"CORRECT":"INCORRECT","模拟核验").update();
+    }
+
+    public void insertSimulatedCitation(long result, boolean valid) {
+        db.sql("""
+                INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status)
+                VALUES (?,1,'https://example.invalid/simulated','模拟引用片段',?)
+                """).params(result,valid?"VALID":"INVALID").update();
+    }
+
+    public boolean sampledRecently(long enterprise, long brand, long plan, long question, long channel) {
+        return db.sql("""
+                SELECT EXISTS(SELECT 1 FROM monitor_task t JOIN monitor_batch b ON b.id=t.batch_id
+                    AND b.enterprise_id=t.enterprise_id AND b.brand_id=t.brand_id
+                WHERE t.enterprise_id=? AND t.brand_id=? AND b.plan_id=? AND t.question_id=? AND t.channel_id=?
+                  AND t.status='SUCCEEDED' AND t.scheduled_at>UTC_TIMESTAMP(6)-INTERVAL 7 DAY)
+                """).params(enterprise, brand, plan, question, channel).query(Boolean.class).single();
+    }
+
+    public List<Question> questions(long enterprise, long brand) {
+        return db.sql("""
+                SELECT id,category,priority,question_text,standard_answer FROM question
+                WHERE enterprise_id=? AND brand_id=? AND status='ACTIVE' AND confirmed_at IS NOT NULL
+                ORDER BY priority='CORE' DESC,id LIMIT 101
+                """).params(enterprise, brand).query(Question.class).list();
+    }
+
+    public List<Channel> channels() {
+        return db.sql("""
+                SELECT c.id,p.name,c.source_layer AS layer FROM platform_channel c
+                JOIN platform p ON p.id=c.platform_id WHERE c.enabled=TRUE AND p.enabled=TRUE ORDER BY c.id
+                """).query(Channel.class).list();
+    }
+
+    public Optional<DiagnosisReportResponse> report(long enterprise, long brand, long id) {
+        return db.sql("""
+                SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot
+                FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
+                AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
+                WHERE r.enterprise_id=? AND r.brand_id=? AND r.id=?
+                """).params(enterprise, brand, id).query(DiagnosisReportResponse.class).optional();
+    }
+
+    public Optional<StoredPlan> plan(long enterprise, long brand, long id) {
+        return db.sql("""
+                SELECT question_ids,channel_ids,interval_days,status,next_run_at FROM monitor_plan
+                WHERE enterprise_id=? AND brand_id=? AND id=? FOR UPDATE
+                """).params(enterprise, brand, id).query(StoredPlan.class).optional();
+    }
+
+    public record Question(long id, String category, String priority, String questionText, String standardAnswer) {}
+    public record Channel(long id, String name, String layer) {}
+    public record Fact(long id, String factContent) {}
+    public record StoredPlan(String questionIds, String channelIds, int intervalDays, String status, LocalDateTime nextRunAt) {}
+    public record DuePlan(long id, long enterpriseId, long brandId, long createdBy) {}
+}

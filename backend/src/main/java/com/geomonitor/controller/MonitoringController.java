@@ -11,7 +11,13 @@ import org.springframework.web.bind.annotation.*;
 
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.MonitoringService;
-import com.geomonitor.service.MonitoringService.*;
+import com.geomonitor.dto.CreateMonitoringPlanRequest;
+import com.geomonitor.dto.CreateGapRequest;
+import com.geomonitor.dto.DiagnosisReportResponse;
+import com.geomonitor.dto.MonitoringResultResponse;
+import com.geomonitor.dto.MonitoringTrendResponse;
+import com.geomonitor.entity.MonitoringPlan;
+import com.geomonitor.entity.MonitoringGap;
 
 @RestController
 @RequestMapping("/api/v1/brands/{brandId}/monitoring")
@@ -20,71 +26,71 @@ public class MonitoringController {
     private final AuthService auth;
     private final MonitoringService monitoring;
 
-    public MonitoringController(AuthService auth,MonitoringService monitoring) {
-        this.auth=auth;
-        this.monitoring=monitoring;
+    public MonitoringController(AuthService auth, MonitoringService monitoring) {
+        this.auth = auth;
+        this.monitoring = monitoring;
     }
 
     @PostMapping("/diagnoses")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String,Long> diagnose(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
-        return Map.of("reportId",monitoring.diagnose(auth.current(jwt),brandId));
+    public Map<String, Long> diagnose(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return Map.of("reportId", monitoring.diagnose(auth.current(jwt), brandId));
     }
 
     @GetMapping("/reports")
-    public List<Report> reports(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
-        return monitoring.reports(auth.current(jwt),brandId);
+    public List<DiagnosisReportResponse> reports(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return monitoring.reports(auth.current(jwt), brandId);
     }
 
     @GetMapping("/reports/{id}")
-    public Report report(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id) {
-        return monitoring.report(auth.current(jwt),brandId,id);
+    public DiagnosisReportResponse report(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return monitoring.report(auth.current(jwt), brandId, id);
     }
 
     @GetMapping("/reports/{id}/results")
-    public List<Result> results(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id) {
-        return monitoring.results(auth.current(jwt),brandId,id);
+    public List<MonitoringResultResponse> results(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return monitoring.results(auth.current(jwt), brandId, id);
     }
 
     @GetMapping("/trends")
-    public List<Trend> trends(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
-        return monitoring.trends(auth.current(jwt),brandId);
+    public List<MonitoringTrendResponse> trends(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return monitoring.trends(auth.current(jwt), brandId);
     }
 
     @GetMapping("/reports/{id}/gaps")
-    public List<Gap> gaps(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id) {
-        return monitoring.gaps(auth.current(jwt),brandId,id);
+    public List<MonitoringGap> gaps(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return monitoring.gaps(auth.current(jwt), brandId, id);
     }
 
     @PostMapping("/reports/{id}/gaps")
     @ResponseStatus(HttpStatus.CREATED)
-    public void addGap(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,
-                       @RequestBody GapInput input) {
-        monitoring.addGap(auth.current(jwt),brandId,id,input);
+    public void addGap(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id,
+                       @RequestBody CreateGapRequest input) {
+        monitoring.addGap(auth.current(jwt), brandId, id, input);
     }
 
     @GetMapping("/plans")
-    public List<Plan> plans(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
-        return monitoring.plans(auth.current(jwt),brandId);
+    public List<MonitoringPlan> plans(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return monitoring.plans(auth.current(jwt), brandId);
     }
 
     @PostMapping("/plans")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String,Long> createPlan(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@RequestBody PlanInput input) {
-        return Map.of("id",monitoring.createPlan(auth.current(jwt),brandId,input));
+    public Map<String, Long> createPlan(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @RequestBody CreateMonitoringPlanRequest input) {
+        return Map.of("id", monitoring.createPlan(auth.current(jwt), brandId, input));
     }
 
     @PatchMapping("/plans/{id}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void status(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,
+    public void status(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id,
                        @RequestBody Status input) {
-        monitoring.changePlan(auth.current(jwt),brandId,id,input.status());
+        monitoring.changePlan(auth.current(jwt), brandId, id, input.status());
     }
 
     @PostMapping("/plans/{id}/runs")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String,Long> run(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id) {
-        return Map.of("reportId",monitoring.runNow(auth.current(jwt),brandId,id));
+    public Map<String, Long> run(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return Map.of("reportId", monitoring.runNow(auth.current(jwt), brandId, id));
     }
 
     public record Status(String status) {}
