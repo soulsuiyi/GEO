@@ -7,10 +7,18 @@
 
 ## 编码约定
 
-- Java 参考《阿里巴巴 Java 开发手册（黄山版）》。以正确、安全、简单易读为先，按场景取舍条款，沿用 Spring Boot、MyBatis-Plus 和项目惯例。
+- Java 参考《阿里巴巴 Java 开发手册（黄山版）》。以正确、安全、简单易读为先，按场景取舍条款，沿用 Spring Boot、JdbcClient 和项目惯例。
 - 命名使用业务术语。让开发人员顺着调用就能读懂业务流程。注释解释业务约束和原因。
-- 简单 CRUD 沿用 Controller、Service、Mapper 分层。出现明确复用、独立职责或多个实际实现时再抽象。单纯转发和设想中的需求通常无需增加层级。
+- 简单 CRUD 沿用 Controller、Service、Repository 分层。出现明确复用、独立职责或多个实际实现时再抽象。单纯转发和设想中的需求通常无需增加层级。
 - 前端沿用 Vue 3、Vite、Element Plus、Pinia 和 Axios，复用现有表格、表单和请求封装。人工和 AI 产出的代码按同一套约定评审。
+
+## 后端包结构与注释
+
+- `controller` 负责 HTTP 参数、响应状态与 DTO 转换。Service 包负责业务、权限和事务。SQL 与 JDBC 映射放在 `repository`，联表、聚合和查询专用结果放在 `repository.projection`。
+- 数据库实体放在 `entity`，请求与响应类型放在 `dto`。业务枚举放在 `common.enums`，共用常量按模块放在 `common.constants`。
+- 实体类写中文 Javadoc，标明表名、用途及每个映射字段的实际列名和含义。说明与数据库 `COMMENT` 一致，JSON 或状态字段按需要补充取值和含义。`record` 的组件用 `@param` 逐项说明。
+- 查询结果说明用途、联表字段来源和计算口径。公共常量类、工具类和有独立职责的静态内部类说明用途。复杂业务注释解释限制和原因。
+- 表或字段含义变更时，同批同步数据库 `COMMENT`、实体 Javadoc 和受影响的查询说明。已执行的 Flyway 迁移保留原记录，补充数据库说明使用新迁移脚本。评审时检查注释与实现是否一致。
 
 ## 数据边界
 
