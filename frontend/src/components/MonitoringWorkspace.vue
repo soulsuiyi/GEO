@@ -10,6 +10,10 @@ const reports=ref([])
 const plans=ref([])
 const trends=ref([])
 const detail=ref(null)
+const options=ref({mode:'DISABLED',platforms:[]})
+const platformIds=ref([])
+const questionLimit=ref(1)
+const failures=ref([])
 const evidence=ref([])
 const gaps=ref([])
 const gapForm=ref(null)
@@ -20,10 +24,15 @@ const writer=computed(()=>['ENTERPRISE_ADMIN','OPERATOR'].includes(props.role))
 const gapWriter=computed(()=>writer.value || props.role==='REVIEWER')
 const gapTypes={NOT_SEEN:'没看见',NOT_UNDERSTOOD:'没看懂',NOT_TRUSTED:'不相信',NOT_ANSWERED:'不是答案'}
 const base=computed(()=>'/brands/'+brand.value+'/monitoring')
-const params=computed(()=>({...props.config,timeout:60000}))
+const params=computed(()=>({...props.config,timeout:180000}))
 const isDiagnosis=computed(()=>props.kind==='diagnosis')
 const selectedBrand=computed(()=>brands.value.find(item=>String(item.id)===brand.value))
 const summary=computed(()=>detail.value?.metricsSnapshot ? JSON.parse(detail.value.metricsSnapshot) : [])
+const isApiReport=computed(()=>detail.value?.ruleVersion==='API-CAPTURE-V1')
+const invalidQuestionLimit=computed(()=>options.value.mode==='API' &&
+  (!Number.isInteger(questionLimit.value) || questionLimit.value<1 || questionLimit.value>10))
+const statuses={SUCCEEDED:'成功',PARTIAL:'部分失败',FAILED:'失败'}
+const failureLabels={API_KEY_MISSING:'未配置平台密钥',API_TIMEOUT:'调用超时',API_EMPTY_ANSWER:'平台未返回回答',API_RESPONSE_ERROR:'连接或响应异常',API_ENDPOINT_INVALID:'端点配置无效',API_CONFIGURATION_INVALID:'接口配置无效',API_INTERRUPTED:'调用中断',API_HTTP_401:'鉴权失败',API_HTTP_429:'平台限流'}
 const pct=value=>value===null || value===undefined ? '无样本' : value+'%'
 
 async function run(action) {
@@ -35,12 +44,17 @@ async function run(action) {
     error.value=({
       401:'登录已失效，请重新登录。',403:'当前角色无权执行此操作。',404:'记录不存在或品牌不可用。',
       409:'未找到可执行的题集，或计划已暂停。请检查问题库与计划状态。',
-      503:'后端尚未开启模拟采集。',400:'请核对计划名称与执行间隔。',
+      503:'当前采集模式未启用。',400:'请核对所选平台、题量或监控计划配置。',
     })[failure.response?.status] || '服务暂不可用，请稍后重试。'
   } finally {busy.value=false}
 }
-async function load(){
+async function load(resetOptions=false){
   if(!brand.value) return
+  if(resetOptions){
+    options.value=(await request.get(base.value+'/diagnosis-options',props.config)).data
+    platformIds.value=[]
+    questionLimit.value=1
+  }
   const data=await Promise.all([
     request.get(base.value+'/reports',props.config),
     request.get(base.value+'/plans',props.config),
@@ -55,10 +69,12 @@ async function open(id){
     request.get(base.value+'/reports/'+id,props.config),
     request.get(base.value+'/reports/'+id+'/results',props.config),
     request.get(base.value+'/reports/'+id+'/gaps',props.config),
+    request.get(base.value+'/reports/'+id+'/failures',props.config),
   ])
   detail.value=data[0].data
   evidence.value=data[1].data
   gaps.value=data[2].data
+  failures.value=data[3].data
   gapForm.value=null
 }
 function select(event){
@@ -67,23 +83,27 @@ function select(event){
     detail.value=null
     evidence.value=[]
     gaps.value=[]
+    failures.value=[]
     gapForm.value=null
     reports.value=[]
     plans.value=[]
     trends.value=[]
     form.value=null
-    await load()
+    await load(true)
   })
 }
 function diagnose(){
   run(async()=>{
-    const response=await request.post(base.value+'/diagnoses',{},params.value)
+    const response=await request.post(base.value+'/diagnoses',{
+      platformIds:platformIds.value,
+      questionLimit:options.value.mode==='API' ? questionLimit.value : null,
+    },params.value)
     await load()
     await open(response.data.reportId)
   })
 }
 function startPlan(reportId){
-  form.value={name:reportId ? '诊断报告 '+reportId+' 持续监测' : '',sourceReportId:reportId,intervalDays:1}
+  form.value={name:reportId ? '诊断报告 '+reportId+' 持续监测' : '',sourceReportId:reportId,intervalDays:1,platformIds:[],questionLimit:1}
 }
 function savePlan(){
   run(async()=>{
@@ -119,7 +139,7 @@ function saveGap(){
 onMounted(()=>run(async()=>{
   brands.value=(await request.get('/brands',props.config)).data
   brand.value=String(brands.value.find(b=>b.status==='ACTIVE')?.id ?? '')
-  await load()
+  await load(true)
 }))
 </script>
 
@@ -137,15 +157,35 @@ onMounted(()=>run(async()=>{
       {{ [selectedBrand.domain, selectedBrand.mainBusiness, selectedBrand.mainRegion].filter(Boolean).join(' · ') }}
     </p>
     <div class="toolbar">
-      <ElTag type="warning">模拟采集</ElTag>
-      <ElButton v-if="writer && isDiagnosis" type="primary" :loading="busy" @click="diagnose">发起诊断</ElButton>
-      <ElButton v-if="writer && !isDiagnosis" type="primary" :disabled="busy" @click="startPlan(null)">创建监控计划</ElButton>
+      <ElTag v-if="options.mode==='SIMULATED'" type="warning">模拟采集</ElTag>
+      <ElTag v-else-if="options.mode==='API'" type="success">真实 API 采集</ElTag>
+      <ElTag v-else type="info">采集未启用</ElTag>
+      <ElButton v-if="writer && isDiagnosis" type="primary" :loading="busy" :disabled="!platformIds.length || invalidQuestionLimit" @click="diagnose">发起诊断</ElButton>
+      <ElButton v-if="writer && !isDiagnosis" type="primary" :disabled="busy || !options.platforms.length" @click="startPlan(null)">创建监控计划</ElButton>
     </div>
+    <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
+      <legend>检测平台</legend>
+      <label v-for="platform in options.platforms" :key="platform.id">
+        <input v-model="platformIds" type="checkbox" :value="platform.id"> {{ platform.name }}
+      </label>
+      <label v-if="options.mode==='API'">本轮题量
+        <input v-model.number="questionLimit" type="number" min="1" max="10" required>
+      </label>
+    </fieldset>
     <form v-if="form" class="editor" @submit.prevent="savePlan">
       <label>计划名称<input v-model="form.name" maxlength="150" required></label>
       <label>间隔天数<input v-model.number="form.intervalDays" type="number" min="1" max="30" required></label>
       <p v-if="form.sourceReportId">沿用诊断报告中的题集与渠道。</p>
-      <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">保存计划</ElButton><ElButton @click="form=null">取消</ElButton></div>
+      <fieldset v-else class="platform-options" :disabled="busy">
+        <legend>检测平台</legend>
+        <label v-for="platform in options.platforms" :key="platform.id">
+          <input v-model="form.platformIds" type="checkbox" :value="platform.id"> {{ platform.name }}
+        </label>
+        <label v-if="options.mode==='API'">本轮题量
+          <input v-model.number="form.questionLimit" type="number" min="1" max="10" required>
+        </label>
+      </fieldset>
+      <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy" :disabled="!form.sourceReportId && !form.platformIds.length">保存计划</ElButton><ElButton @click="form=null">取消</ElButton></div>
     </form>
     <template v-if="!isDiagnosis">
       <h2>监控计划</h2>
@@ -158,7 +198,7 @@ onMounted(()=>run(async()=>{
           <tr v-if="!plans.length"><td colspan="5" class="empty">暂无监控计划</td></tr>
         </tbody>
       </table></div>
-      <h2>近 30 天趋势</h2>
+      <h2>近 30 天模拟指标趋势</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>日期（UTC）</th><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th></tr></thead>
         <tbody><tr v-for="row in trends" :key="row.day+row.platform+row.sourceLayer">
@@ -178,9 +218,19 @@ onMounted(()=>run(async()=>{
     </table></div>
     <section v-if="detail">
       <div class="page-heading"><h2>报告 {{ detail.id }}</h2>
+        <ElTag :type="isApiReport ? 'success' : 'warning'">{{ isApiReport ? '真实 API 采集' : '模拟采集' }}</ElTag>
         <ElButton v-if="writer && !detail.planId" :disabled="busy" @click="startPlan(detail.id)">转为持续监控</ElButton>
       </div>
-      <div class="table-wrap"><table>
+      <div v-if="isApiReport" class="table-wrap"><table>
+        <thead><tr><th>平台</th><th>来源层</th><th>问题数</th><th>成功</th><th>失败</th><th>状态</th></tr></thead>
+        <tbody><tr v-for="row in summary" :key="row.platform+row.layer">
+          <td>{{ row.platform }}</td><td>{{ row.layer }}</td><td>{{ row.samples }}</td>
+          <td>{{ row.succeeded }}</td><td>{{ row.failed }}</td><td>{{ statuses[row.status] }}</td>
+        </tr></tbody>
+      </table>
+      <p>真实回答已保存，指标待核验。</p>
+      </div>
+      <div v-else class="table-wrap"><table>
         <thead><tr><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th><th>事实准确率</th><th>引用有效率</th><th>诊断</th></tr></thead>
         <tbody><tr v-for="row in summary" :key="row.platform+row.layer">
           <td>{{ row.platform }}</td><td>{{ row.layer }}</td><td>{{ row.samples }}</td><td>{{ pct(row.mentioned) }}</td>
@@ -188,13 +238,24 @@ onMounted(()=>run(async()=>{
           <td>{{ row.score===null ? '无样本' : row.score+' · '+row.grade }}</td>
         </tr></tbody>
       </table></div>
+      <h2 v-if="failures.length">失败明细</h2>
+      <ul v-if="failures.length">
+        <li v-for="row in failures" :key="row.taskId">
+          {{ row.platform }} / {{ row.sourceLayer }} · 任务 {{ row.taskId }} · {{ failureLabels[row.failureCode] || row.failureCode }}
+        </li>
+      </ul>
       <h2>回答与引用证据</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>平台 / 来源</th><th>问题与回答</th><th>引用片段</th><th v-if="gapWriter">操作</th></tr></thead>
         <tbody><tr v-for="row in evidence" :key="row.id"><td>{{ row.platform }} / {{ row.sourceLayer }}</td>
           <td><strong>{{ row.questionSnapshot }}</strong><p>{{ row.answerFullText }}</p></td>
-          <td>{{ row.citedSnippet || '无引用' }}</td>
-          <td v-if="gapWriter"><ElButton text :disabled="busy" @click="recordGap(row)">记录缺口</ElButton></td></tr></tbody>
+          <td><span v-if="row.sourceUrl">{{ row.sourceUrl }}</span>
+            <p v-if="row.citedSnippet">{{ row.citedSnippet }}</p>
+            <span v-if="!row.sourceUrl && !row.citedSnippet">无引用</span>
+          </td>
+          <td v-if="gapWriter"><ElButton text :disabled="busy" @click="recordGap(row)">记录缺口</ElButton></td></tr>
+          <tr v-if="!evidence.length"><td :colspan="gapWriter ? 4 : 3" class="empty">本批次暂无成功回答</td></tr>
+        </tbody>
       </table></div>
       <form v-if="gapForm" class="editor" @submit.prevent="saveGap">
         <label>缺口类型<select v-model="gapForm.gapType">
@@ -216,4 +277,7 @@ onMounted(()=>run(async()=>{
 .toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
 h2 { font-size:17px; margin:16px 0 10px; }
 td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
+.platform-options { margin: 0 0 14px; padding: 8px 12px; border: 1px solid #d6deeb; }
+.platform-options label { display:inline-flex; gap:5px; margin-right:16px; align-items:center; }
+.platform-options input[type="number"] { width:5em; }
 </style>

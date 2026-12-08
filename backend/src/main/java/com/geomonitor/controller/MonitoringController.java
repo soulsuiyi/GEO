@@ -10,9 +10,12 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import com.geomonitor.dto.CreateGapRequest;
+import com.geomonitor.dto.CreateDiagnosisRequest;
+import com.geomonitor.dto.DiagnosisOptionsResponse;
 import com.geomonitor.dto.CreateMonitoringPlanRequest;
 import com.geomonitor.dto.DiagnosisReportResponse;
 import com.geomonitor.dto.MonitoringGapResponse;
+import com.geomonitor.dto.MonitoringFailureResponse;
 import com.geomonitor.dto.MonitoringPlanResponse;
 import com.geomonitor.dto.MonitoringResultResponse;
 import com.geomonitor.dto.MonitoringTrendResponse;
@@ -34,8 +37,20 @@ public class MonitoringController {
 
     @PostMapping("/diagnoses")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Long> diagnose(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
-        return Map.of("reportId", monitoring.diagnose(auth.current(jwt), brandId));
+    public Map<String, Long> diagnose(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+                                      @RequestBody CreateDiagnosisRequest input) {
+        return Map.of("reportId", monitoring.diagnose(auth.current(jwt), brandId, input));
+    }
+
+    @GetMapping("/diagnosis-options")
+    public DiagnosisOptionsResponse options(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return monitoring.options(auth.current(jwt), brandId);
+    }
+
+    @GetMapping("/reports/{id}/failures")
+    public List<MonitoringFailureResponse> failures(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+                                                    @PathVariable long id) {
+        return monitoring.failures(auth.current(jwt), brandId, id).stream().map(MonitoringFailureResponse::from).toList();
     }
 
     @GetMapping("/reports")

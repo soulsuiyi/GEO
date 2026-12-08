@@ -26,7 +26,7 @@ public class MonitoringScheduler {
             try {
                 monitoring.runDue(plan);
             } catch (RuntimeException e) {
-                LOG.warn("Simulated monitoring plan {} could not run",plan.id(),e);
+                LOG.warn("Monitoring plan {} could not run",plan.id(),e);
             }
         }
     }

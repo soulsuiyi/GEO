@@ -70,3 +70,9 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 登录平台管理员后先开通企业和初始企业管理员，再用企业管理员创建品牌及成员。模拟诊断、候选题和采集结果都使用本地样本。后端开启数据库配置后会自动应用迁移。完整步骤见 [一期模拟联调操作手册](docs/一期模拟联调操作手册.docx)。
 
 本地单进程可使用启动时生成的 JWT 签名密钥。如需多个应用实例共用登录，请设置相同且保密的 `GEO_JWT_SECRET`，其值应为至少 32 个随机字节的 Base64 字符串。对外环境使用 HTTPS，并由受信任的入口传递协议。
+
+### 真实 API 诊断联调
+
+在 IDEA 的后端运行配置或启动终端中设置 `GEO_REAL_API_ENABLED=true`，并设置所需的 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY`。密钥只保存在后端环境中。百炼 Key 如使用专属业务空间或其他地域，设置与 Key 匹配的 `DASHSCOPE_API_ENDPOINT`。DeepSeek 可用 `DEEPSEEK_API_ENDPOINT` 覆盖默认地址。端点配置使用完整 Chat Completions URL。模型可用 `DEEPSEEK_MODEL`、`DASHSCOPE_MODEL` 覆盖，默认分别为 `deepseek-flash`、`qwen-plus`。
+
+在「AI 可见度诊断」选择一个或多个平台，按核心题优先取 1–10 道已启用题，默认 1 道。真实请求只发送题目正文，调用可能产生费用。报告按所选平台展示成功、失败和原文。接口返回引用时记录来源，指标待正式核验。报告转持续监控沿用相同题集和渠道。真实 API 开关开启时，新建诊断和计划采用 API 模式。历史模拟计划继续使用原模式，运行时需开启模拟开关。
