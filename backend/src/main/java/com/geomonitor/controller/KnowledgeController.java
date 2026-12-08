@@ -9,9 +9,13 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import com.geomonitor.dto.FactRequest;
+import com.geomonitor.dto.KnowledgeFactResponse;
+import com.geomonitor.dto.KnowledgeReviewResponse;
+import com.geomonitor.dto.KnowledgeRevisionResponse;
+import com.geomonitor.dto.ReviewFactRequest;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.KnowledgeService;
-import com.geomonitor.service.KnowledgeService.*;
 
 @RestController
 @RequestMapping("/api/v1/brands/{brandId}/knowledge")
@@ -26,49 +30,49 @@ public class KnowledgeController {
     }
 
     @GetMapping
-    public List<Fact> list(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
-        return knowledge.list(auth.current(jwt),brandId);
+    public List<KnowledgeFactResponse> list(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return knowledge.list(auth.current(jwt),brandId).stream().map(KnowledgeFactResponse::from).toList();
     }
 
     @GetMapping("/overview")
-    public List<Fact> overview(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
-        return knowledge.overview(auth.current(jwt),brandId);
+    public List<KnowledgeFactResponse> overview(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return knowledge.overview(auth.current(jwt),brandId).stream().map(KnowledgeFactResponse::from).toList();
     }
 
     @GetMapping("/{id}/revisions")
-    public List<Revision> revisions(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
-        return knowledge.revisions(auth.current(jwt),brandId,id);
+    public List<KnowledgeRevisionResponse> revisions(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return knowledge.revisions(auth.current(jwt),brandId,id).stream().map(KnowledgeRevisionResponse::from).toList();
     }
 
     @GetMapping("/{id}/reviews")
-    public List<Review> reviews(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
-        return knowledge.reviews(auth.current(jwt),brandId,id);
+    public List<KnowledgeReviewResponse> reviews(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return knowledge.reviews(auth.current(jwt),brandId,id).stream().map(KnowledgeReviewResponse::from).toList();
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String,Long> create(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@RequestBody FactInput input) {
+    public Map<String,Long> create(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@RequestBody FactRequest input) {
         return Map.of("id",knowledge.create(auth.current(jwt),brandId,input));
     }
 
     @PostMapping("/{id}/revisions")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Long> revise(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,
-                                  @RequestBody FactInput input) {
+                                  @RequestBody FactRequest input) {
         return Map.of("revisionId",knowledge.revise(auth.current(jwt),brandId,id,input));
     }
 
     @PostMapping("/{id}/revisions/{revisionId}/submit")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void submit(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,
-                       @PathVariable long revisionId,@RequestBody(required=false) FactInput input) {
+                       @PathVariable long revisionId,@RequestBody(required=false) FactRequest input) {
         knowledge.submit(auth.current(jwt),brandId,id,revisionId,input);
     }
 
     @PostMapping("/{id}/revisions/{revisionId}/review")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void review(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,
-                       @PathVariable long revisionId,@RequestBody ReviewInput input) {
+                       @PathVariable long revisionId,@RequestBody ReviewFactRequest input) {
         knowledge.review(auth.current(jwt),brandId,id,revisionId,input);
     }
 }

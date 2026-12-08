@@ -7,75 +7,77 @@ import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.dto.AddMemberRequest;
+import com.geomonitor.dto.CreateBrandRequest;
+import com.geomonitor.dto.CreateEnterpriseRequest;
+import com.geomonitor.dto.CreateMemberRequest;
+import com.geomonitor.dto.UpdateBrandRequest;
+import com.geomonitor.dto.UpdateMemberRequest;
+import com.geomonitor.entity.Brand;
+import com.geomonitor.entity.Enterprise;
+import com.geomonitor.repository.TenantRepository;
+import com.geomonitor.repository.projection.EnterpriseMemberRow;
 import com.geomonitor.service.AuthService.Viewer;
 
 @Service
 @Profile("mysql")
 public class TenantService {
-    private final JdbcClient db;
+    private final TenantRepository repository;
     private final PasswordEncoder passwords;
 
-    public TenantService(JdbcClient db, PasswordEncoder passwords) {
-        this.db = db;
+    public TenantService(TenantRepository repository, PasswordEncoder passwords) {
+        this.repository = repository;
         this.passwords = passwords;
     }
 
-    public List<NamedResource> enterprises(Viewer actor) {
+    public List<Enterprise> enterprises(Viewer actor) {
         requirePlatform(actor);
-        return db.sql("SELECT id, code, name, status FROM enterprise ORDER BY id")
-                .query(NamedResource.class).list();
+        return repository.enterprises();
     }
 
     @Transactional
-    public NamedResource createEnterprise(Viewer actor, EnterpriseInput input) {
+    public Enterprise createEnterprise(Viewer actor, CreateEnterpriseRequest input) {
         requirePlatform(actor);
         String code = code(input.code());
         String name = AuthService.required(input.name(), 150, "请输入企业名称");
         long id;
         try {
-            var key = new GeneratedKeyHolder();
-            db.sql("INSERT INTO enterprise(code,name) VALUES (?,?)").params(code, name).update(key, "id");
-            id = key.getKey().longValue();
+
+            id = repository.insertEnterprise(code, name);
         } catch (DuplicateKeyException e) {
             throw conflict("企业编码已存在");
         }
         long admin = createUser(input.loginName(), input.password(), "NONE");
         insertMembership(id, admin, "ENTERPRISE_ADMIN");
         audit(actor, id, null, "CREATE", "ENTERPRISE", id);
-        return new NamedResource(id, code, name, "ACTIVE");
+        return new Enterprise(id, code, name, "ACTIVE");
     }
 
     @Transactional
     public void enterpriseStatus(Viewer actor, long id, String status) {
         requirePlatform(actor);
         requireStatus(status);
-        if (db.sql("UPDATE enterprise SET status = ? WHERE id = ?").params(status, id).update() == 0) {
+        if (repository.updateEnterpriseStatus(id, status) == 0) {
             throw notFound();
         }
         if ("DISABLED".equals(status)) {
-            db.sql("UPDATE auth_session SET revoked_at=UTC_TIMESTAMP(6) WHERE enterprise_id=? AND revoked_at IS NULL")
-                    .param(id).update();
+            repository.revokeEnterpriseSessions(id);
         }
         audit(actor, id, null, "STATUS", "ENTERPRISE", id);
     }
 
-    public List<Member> members(Viewer actor) {
+    public List<EnterpriseMemberRow> members(Viewer actor) {
         requireEnterpriseAdmin(actor);
-        return db.sql("""
-                SELECT u.id, u.login_name, m.role, m.status FROM enterprise_member m
-                JOIN sys_user u ON u.id=m.user_id WHERE m.enterprise_id=? ORDER BY u.id
-                """).param(actor.enterpriseId()).query(Member.class).list();
+        return repository.members(actor.enterpriseId());
     }
 
     @Transactional
-    public Member createMember(Viewer actor, MemberInput input) {
+    public EnterpriseMemberRow createMember(Viewer actor, CreateMemberRequest input) {
         requireEnterpriseAdmin(actor);
         String role = memberRole(input.role());
         lockEnterprise(actor);
@@ -83,28 +85,27 @@ public class TenantService {
         long id = createUser(login, input.password(), "NONE");
         insertMembership(actor.enterpriseId(), id, role);
         audit(actor, actor.enterpriseId(), null, "CREATE", "MEMBER", id);
-        return new Member(id, login, role, "ACTIVE");
+        return new EnterpriseMemberRow(id, login, role, "ACTIVE");
     }
 
     @Transactional
-    public Member addExistingMember(Viewer actor, long enterpriseId, ExistingMemberInput input) {
+    public EnterpriseMemberRow addExistingMember(Viewer actor, long enterpriseId, AddMemberRequest input) {
         requirePlatform(actor);
         lockActiveEnterprise(enterpriseId);
         String role = memberRole(input.role());
         String login = AuthService.required(input.loginName(), 128, "请输入登录账号");
-        long id = db.sql("SELECT id FROM sys_user WHERE login_name=? AND status='ACTIVE' AND platform_role='NONE'")
-                .param(login).query(Long.class).optional().orElseThrow(TenantService::notFound);
+        long id = repository.activeUserId(login).orElseThrow(TenantService::notFound);
         try {
             insertMembership(enterpriseId, id, role);
         } catch (DuplicateKeyException e) {
             throw conflict("该账号已经是本企业成员");
         }
         audit(actor, enterpriseId, null, "ADD", "MEMBER", id);
-        return new Member(id, login, role, "ACTIVE");
+        return new EnterpriseMemberRow(id, login, role, "ACTIVE");
     }
 
     @Transactional
-    public void changeMember(Viewer actor, long id, MemberChange input) {
+    public void changeMember(Viewer actor, long id, UpdateMemberRequest input) {
         requireEnterpriseAdmin(actor);
         String role = memberRole(input.role());
         String status = requireStatus(input.status());
@@ -113,55 +114,40 @@ public class TenantService {
         }
         long enterprise = actor.enterpriseId();
         lockEnterprise(actor);
-        String previous = db.sql("SELECT role FROM enterprise_member WHERE enterprise_id=? AND user_id=?")
-                .params(enterprise, id).query(String.class).optional().orElseThrow(TenantService::notFound);
+        String previous = repository.memberRole(enterprise, id).orElseThrow(TenantService::notFound);
         if ("ENTERPRISE_ADMIN".equals(previous) && (!role.equals(previous) || !"ACTIVE".equals(status))) {
-            long others = db.sql("""
-                    SELECT COUNT(*) FROM enterprise_member
-                    WHERE enterprise_id=? AND user_id<>? AND role='ENTERPRISE_ADMIN' AND status='ACTIVE'
-                    """).params(enterprise, id).query(Long.class).single();
+            long others = repository.countOtherAdmins(enterprise, id);
             if (others == 0) {
                 throw conflict("企业须保留至少一名启用的管理员");
             }
         }
-        db.sql("UPDATE enterprise_member SET role=?,status=? WHERE enterprise_id=? AND user_id=?")
-                .params(role, status, enterprise, id).update();
+        repository.updateMember(enterprise, id, role, status);
         if ("DISABLED".equals(status)) {
-            db.sql("""
-                    UPDATE auth_session SET revoked_at=UTC_TIMESTAMP(6)
-                    WHERE enterprise_id=? AND user_id=? AND revoked_at IS NULL
-                    """).params(enterprise, id).update();
+            repository.revokeMemberSessions(enterprise, id);
         }
         audit(actor, enterprise, null, "UPDATE", "MEMBER", id);
     }
 
     public List<Brand> brands(Viewer actor) {
         requireEnterprise(actor);
-        return db.sql("""
-                SELECT id,code,name,status,domain,main_business,main_region FROM brand WHERE enterprise_id=? ORDER BY id
-                """).param(actor.enterpriseId()).query(Brand.class).list();
+        return repository.brands(actor.enterpriseId());
     }
 
     public Brand brand(Viewer actor, long brandId) {
         requireEnterprise(actor);
-        return db.sql("SELECT id,code,name,status,domain,main_business,main_region FROM brand WHERE enterprise_id=? AND id=?")
-                .params(actor.enterpriseId(), brandId).query(Brand.class).optional()
+        return repository.brand(actor.enterpriseId(), brandId)
                 .orElseThrow(TenantService::notFound);
     }
 
     @Transactional
-    public Brand createBrand(Viewer actor, BrandInput input) {
+    public Brand createBrand(Viewer actor, CreateBrandRequest input) {
         requireBrandWriter(actor);
         lockEnterprise(actor);
         String code = code(input.code());
         String name = AuthService.required(input.name(), 150, "请输入品牌名称");
         try {
-            var key = new GeneratedKeyHolder();
-            db.sql("INSERT INTO brand(enterprise_id,code,name,domain,main_business,main_region) VALUES (?,?,?,?,?,?)")
-                    .param(actor.enterpriseId()).param(code).param(name)
-                    .param(optional(input.domain(),253)).param(optional(input.mainBusiness(),300)).param(optional(input.mainRegion(),150))
-                    .update(key, "id");
-            long id = key.getKey().longValue();
+
+            long id = repository.insertBrand(actor.enterpriseId(), code, name, optional(input.domain(),253), optional(input.mainBusiness(),300), optional(input.mainRegion(),150));
             audit(actor, actor.enterpriseId(), id, "CREATE", "BRAND", id);
             return brand(actor,id);
         } catch (DuplicateKeyException e) {
@@ -170,17 +156,13 @@ public class TenantService {
     }
 
     @Transactional
-    public Brand changeBrand(Viewer actor, long id, BrandChange input) {
+    public Brand changeBrand(Viewer actor, long id, UpdateBrandRequest input) {
         requireBrandWriter(actor);
         lockEnterprise(actor);
         Brand existing = brand(actor, id);
         String name = AuthService.required(input.name(), 150, "请输入品牌名称");
         String status = requireStatus(input.status());
-        db.sql("UPDATE brand SET name=?,status=?,domain=?,main_business=?,main_region=? WHERE enterprise_id=? AND id=?")
-                .param(name).param(status).param(input.domain()==null?existing.domain():optional(input.domain(),253))
-                .param(input.mainBusiness()==null?existing.mainBusiness():optional(input.mainBusiness(),300))
-                .param(input.mainRegion()==null?existing.mainRegion():optional(input.mainRegion(),150))
-                .param(actor.enterpriseId()).param(id).update();
+        repository.updateBrand(actor.enterpriseId(), id, name, status, input.domain()==null?existing.domain():optional(input.domain(),253), input.mainBusiness()==null?existing.mainBusiness():optional(input.mainBusiness(),300), input.mainRegion()==null?existing.mainRegion():optional(input.mainRegion(),150));
         audit(actor, actor.enterpriseId(), id, "UPDATE", "BRAND", id);
         return brand(actor,id);
     }
@@ -190,8 +172,7 @@ public class TenantService {
         if (login.isBlank() && password.isBlank()) {
             return;
         }
-        long count = db.sql("SELECT COUNT(*) FROM sys_user WHERE platform_role='PLATFORM_ADMIN'")
-                .query(Long.class).single();
+        long count = repository.countPlatformAdmins();
         if (count == 0) {
             createUser(login, password, "PLATFORM_ADMIN");
         }
@@ -203,39 +184,29 @@ public class TenantService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "密码至少 12 个字符，UTF-8 不超过 72 字节");
         }
         try {
-            var key = new GeneratedKeyHolder();
-            db.sql("INSERT INTO sys_user(login_name,password_hash,platform_role) VALUES (?,?,?)")
-                    .params(login, passwords.encode(password), platformRole).update(key, "id");
-            return key.getKey().longValue();
+
+            return repository.insertUser(login, passwords.encode(password), platformRole);
         } catch (DuplicateKeyException e) {
             throw conflict("登录账号已存在");
         }
     }
 
     private void insertMembership(long enterprise, long id, String role) {
-        db.sql("INSERT INTO enterprise_member(enterprise_id,user_id,role) VALUES (?,?,?)")
-                .params(enterprise, id, role).update();
+        repository.insertMembership(enterprise, id, role);
     }
 
     private void lockEnterprise(Viewer actor) {
         lockActiveEnterprise(actor.enterpriseId());
-        db.sql("SELECT user_id FROM enterprise_member WHERE enterprise_id=? AND user_id=? AND role=? AND status='ACTIVE'")
-                .params(actor.enterpriseId(), actor.userId(), actor.role()).query(Long.class).optional()
+        repository.activeMember(actor.enterpriseId(), actor.userId(), actor.role())
                 .orElseThrow(AuthService::forbidden);
     }
 
     private void lockActiveEnterprise(long enterpriseId) {
-        db.sql("SELECT id FROM enterprise WHERE id=? AND status='ACTIVE' FOR UPDATE")
-                .param(enterpriseId).query(Long.class).optional().orElseThrow(AuthService::forbidden);
+        repository.lockActiveEnterprise(enterpriseId).orElseThrow(AuthService::forbidden);
     }
 
     private void audit(Viewer actor, long enterprise, Long brand, String action, String type, long target) {
-        db.sql("""
-                INSERT INTO operation_audit(enterprise_id,brand_id,actor_user_id,action,object_type,object_id,outcome,trace_id)
-                VALUES (:enterprise,:brand,:actor,:action,:type,:target,'SUCCESS',:trace)
-                """).param("enterprise",enterprise).param("brand",brand).param("actor",actor.userId())
-                .param("action",action).param("type",type).param("target",target)
-                .param("trace", UUID.randomUUID().toString()).update();
+        repository.audit(enterprise, brand, actor.userId(), action, type, target, UUID.randomUUID().toString());
     }
 
     private static String code(String raw) {
@@ -297,14 +268,4 @@ public class TenantService {
     private static ResponseStatusException notFound() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND,"记录不存在");
     }
-
-    public record EnterpriseInput(String code, String name, String loginName, String password) {}
-    public record MemberInput(String loginName, String password, String role) {}
-    public record ExistingMemberInput(String loginName, String role) {}
-    public record MemberChange(String role, String status) {}
-    public record BrandInput(String code,String name,String domain,String mainBusiness,String mainRegion) {}
-    public record BrandChange(String name,String status,String domain,String mainBusiness,String mainRegion) {}
-    public record Brand(long id,String code,String name,String status,String domain,String mainBusiness,String mainRegion) {}
-    public record NamedResource(long id, String code, String name, String status) {}
-    public record Member(long id, String loginName, String role, String status) {}
 }

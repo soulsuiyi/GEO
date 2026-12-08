@@ -7,9 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -17,19 +14,22 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.geomonitor.dto.CreateMonitoringPlanRequest;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.geomonitor.dto.CreateGapRequest;
-import com.geomonitor.dto.DiagnosisReportResponse;
-import com.geomonitor.dto.MonitoringResultResponse;
-import com.geomonitor.dto.MonitoringTrendResponse;
-import com.geomonitor.entity.MonitoringPlan;
+import com.geomonitor.dto.CreateMonitoringPlanRequest;
 import com.geomonitor.entity.MonitoringGap;
+import com.geomonitor.entity.MonitoringPlan;
 import com.geomonitor.repository.MonitoringRepository;
-import com.geomonitor.repository.MonitoringRepository.Channel;
-import com.geomonitor.repository.MonitoringRepository.DuePlan;
-import com.geomonitor.repository.MonitoringRepository.Fact;
-import com.geomonitor.repository.MonitoringRepository.Question;
-import com.geomonitor.repository.MonitoringRepository.StoredPlan;
+import com.geomonitor.repository.projection.DiagnosisReportRow;
+import com.geomonitor.repository.projection.DueMonitoringPlanRow;
+import com.geomonitor.repository.projection.MonitoringChannelRow;
+import com.geomonitor.repository.projection.MonitoringFactRow;
+import com.geomonitor.repository.projection.MonitoringQuestionRow;
+import com.geomonitor.repository.projection.MonitoringResultRow;
+import com.geomonitor.repository.projection.MonitoringTrendRow;
+import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
 import com.geomonitor.service.AuthService.Viewer;
 import com.geomonitor.service.SimulatedMonitoring.Summary;
 import com.geomonitor.service.SimulatedMonitoring.Tally;
@@ -42,51 +42,51 @@ public class MonitoringService {
     private static final TypeReference<List<Long>> IDS = new TypeReference<>() {};
     private final MonitoringRepository repository;
     private final ObjectMapper json;
-    private final KnowledgeService knowledge;
+    private final BrandAccessService brandAccess;
     private final boolean simulationEnabled;
 
-    public MonitoringService(MonitoringRepository repository, ObjectMapper json, KnowledgeService knowledge,
+    public MonitoringService(MonitoringRepository repository, ObjectMapper json, BrandAccessService brandAccess,
                              @Value("${GEO_SIMULATION_ENABLED:false}") boolean simulationEnabled) {
         this.repository = repository;
         this.json = json;
-        this.knowledge = knowledge;
+        this.brandAccess = brandAccess;
         this.simulationEnabled = simulationEnabled;
     }
 
     @Transactional
     public long diagnose(Viewer actor, long brandId) {
         ensureSimulation();
-        knowledge.requireEditor(actor);
-        knowledge.lockWritableBrand(actor, brandId);
-        List<Question> questions = repository.questions(actor.enterpriseId(), brandId);
+        brandAccess.requireEditor(actor);
+        brandAccess.lockWritableBrand(actor, brandId);
+        List<MonitoringQuestionRow> questions = repository.questions(actor.enterpriseId(), brandId);
         if (questions.isEmpty()) {
             throw KnowledgeService.conflict("请先确认并启用至少一个监测问题");
         }
         return run(actor.enterpriseId(), brandId, actor.userId(), null,"MANUAL", questions, repository.channels());
     }
 
-    public List<DiagnosisReportResponse> reports(Viewer actor, long brandId) {
-        knowledge.requireBrand(actor, brandId);
+    public List<DiagnosisReportRow> reports(Viewer actor, long brandId) {
+        brandAccess.requireBrand(actor, brandId);
         return repository.reports(actor.enterpriseId(), brandId);
     }
 
-    public DiagnosisReportResponse report(Viewer actor, long brandId, long id) {
-        knowledge.requireBrand(actor, brandId);
+    public DiagnosisReportRow report(Viewer actor, long brandId, long id) {
+        brandAccess.requireBrand(actor, brandId);
         return repository.report(actor.enterpriseId(), brandId, id).orElseThrow(KnowledgeService::notFound);
     }
 
-    public List<MonitoringResultResponse> results(Viewer actor, long brandId, long id) {
-        DiagnosisReportResponse report = report(actor, brandId, id);
+    public List<MonitoringResultRow> results(Viewer actor, long brandId, long id) {
+        DiagnosisReportRow report = report(actor, brandId, id);
         return repository.results(actor.enterpriseId(), brandId, report.batchId());
     }
 
-    public List<MonitoringTrendResponse> trends(Viewer actor, long brandId) {
-        knowledge.requireBrand(actor, brandId);
+    public List<MonitoringTrendRow> trends(Viewer actor, long brandId) {
+        brandAccess.requireBrand(actor, brandId);
         return repository.trends(actor.enterpriseId(), brandId, RULE_VERSION);
     }
 
     public List<MonitoringGap> gaps(Viewer actor, long brandId, long reportId) {
-        DiagnosisReportResponse report = report(actor, brandId, reportId);
+        DiagnosisReportRow report = report(actor, brandId, reportId);
         return repository.gaps(actor.enterpriseId(), brandId, report.batchId());
     }
 
@@ -95,8 +95,8 @@ public class MonitoringService {
         if (!List.of("ENTERPRISE_ADMIN","OPERATOR","REVIEWER").contains(actor.role())) {
             throw AuthService.forbidden();
         }
-        knowledge.lockWritableBrand(actor, brandId);
-        DiagnosisReportResponse report = report(actor, brandId, reportId);
+        brandAccess.lockWritableBrand(actor, brandId);
+        DiagnosisReportRow report = report(actor, brandId, reportId);
         if (input.gapType() == null || !Set.of("NOT_SEEN","NOT_UNDERSTOOD","NOT_TRUSTED","NOT_ANSWERED").contains(input.gapType())) {
             throw KnowledgeService.badRequest("无效的缺口分类");
         }
@@ -109,23 +109,23 @@ public class MonitoringService {
     }
 
     public List<MonitoringPlan> plans(Viewer actor, long brandId) {
-        knowledge.requireBrand(actor, brandId);
+        brandAccess.requireBrand(actor, brandId);
         return repository.plans(actor.enterpriseId(), brandId);
     }
 
     @Transactional
     public long createPlan(Viewer actor, long brandId, CreateMonitoringPlanRequest input) {
         ensureSimulation();
-        knowledge.requireEditor(actor);
-        knowledge.lockWritableBrand(actor, brandId);
+        brandAccess.requireEditor(actor);
+        brandAccess.lockWritableBrand(actor, brandId);
         if (input.intervalDays() < 1 || input.intervalDays() > 30) {
             throw KnowledgeService.badRequest("执行间隔须为 1 至 30 天");
         }
         String name = AuthService.required(input.name(), 150,"请输入计划名称");
-        var questionIds = repository.questions(actor.enterpriseId(), brandId).stream().map(Question::id).toList();
-        var channelIds = repository.channels().stream().map(Channel::id).toList();
+        var questionIds = repository.questions(actor.enterpriseId(), brandId).stream().map(MonitoringQuestionRow::id).toList();
+        var channelIds = repository.channels().stream().map(MonitoringChannelRow::id).toList();
         if (input.sourceReportId() != null) {
-            DiagnosisReportResponse source = repository.report(actor.enterpriseId(), brandId, input.sourceReportId()).orElseThrow(KnowledgeService::notFound);
+            DiagnosisReportRow source = repository.report(actor.enterpriseId(), brandId, input.sourceReportId()).orElseThrow(KnowledgeService::notFound);
             if (!"READY".equals(source.status())) {
                 throw KnowledgeService.conflict("报告尚未完成");
             }
@@ -143,8 +143,8 @@ public class MonitoringService {
 
     @Transactional
     public void changePlan(Viewer actor, long brandId, long id, String status) {
-        knowledge.requireEditor(actor);
-        knowledge.lockWritableBrand(actor, brandId);
+        brandAccess.requireEditor(actor);
+        brandAccess.lockWritableBrand(actor, brandId);
         if (!"ACTIVE".equals(status) && !"PAUSED".equals(status)) {
             throw KnowledgeService.badRequest("无效的计划状态");
         }
@@ -155,18 +155,18 @@ public class MonitoringService {
     @Transactional
     public long runNow(Viewer actor, long brandId, long id) {
         ensureSimulation();
-        knowledge.requireEditor(actor);
-        knowledge.lockWritableBrand(actor, brandId);
+        brandAccess.requireEditor(actor);
+        brandAccess.lockWritableBrand(actor, brandId);
         return runPlan(actor.enterpriseId(), brandId, id, actor.userId(), false);
     }
 
-    public List<DuePlan> duePlans() {
+    public List<DueMonitoringPlanRow> duePlans() {
         if (!simulationEnabled) return List.of();
         return repository.duePlans();
     }
 
     @Transactional
-    public void runDue(DuePlan due) {
+    public void runDue(DueMonitoringPlanRow due) {
         ensureSimulation();
         if (repository.lockActiveBrand(due.enterpriseId(), due.brandId())) {
             runPlan(due.enterpriseId(), due.brandId(), due.id(), due.createdBy(), true);
@@ -174,7 +174,7 @@ public class MonitoringService {
     }
 
     private long runPlan(long enterprise, long brand, long id, long actor, boolean scheduled) {
-        StoredPlan plan = repository.plan(enterprise, brand, id).orElseThrow(KnowledgeService::notFound);
+        StoredMonitoringPlanRow plan = repository.plan(enterprise, brand, id).orElseThrow(KnowledgeService::notFound);
         if (!"ACTIVE".equals(plan.status())) {
             if (scheduled) return 0;
             throw KnowledgeService.conflict("请先启用计划");
@@ -182,8 +182,8 @@ public class MonitoringService {
         if (scheduled && plan.nextRunAt().isAfter(now())) return 0;
         var questionIds = read(plan.questionIds());
         var channelIds = read(plan.channelIds());
-        List<Question> questions = repository.questions(enterprise, brand).stream().filter(q->questionIds.contains(q.id())).toList();
-        List<Channel> channels = repository.channels().stream().filter(c->channelIds.contains(c.id())).toList();
+        List<MonitoringQuestionRow> questions = repository.questions(enterprise, brand).stream().filter(q->questionIds.contains(q.id())).toList();
+        List<MonitoringChannelRow> channels = repository.channels().stream().filter(c->channelIds.contains(c.id())).toList();
         repository.updateNextRun(enterprise, brand, id, now().plusDays(plan.intervalDays()));
         if (questions.isEmpty() || channels.isEmpty()) {
             if (scheduled) return 0;
@@ -193,15 +193,15 @@ public class MonitoringService {
     }
 
     private long run(long enterprise, long brand, long actor, Long planId, String trigger,
-                     List<Question> questions, List<Channel> channels) {
+                     List<MonitoringQuestionRow> questions, List<MonitoringChannelRow> channels) {
         if (channels.isEmpty()) throw KnowledgeService.conflict("暂无启用的采集渠道");
         if (questions.size() > 100) throw KnowledgeService.conflict("模拟联调单次最多处理 100 道已启用问题");
         LocalDateTime time = now();
         long batch = repository.insertBatch(enterprise, brand, planId, trigger, time);
         List<Summary> metrics = new ArrayList<>();
-        for (Channel channel : channels) {
+        for (MonitoringChannelRow channel : channels) {
             Tally tally = new Tally();
-            for (Question question : questions) {
+            for (MonitoringQuestionRow question : questions) {
                 if (planId != null && "REAL".equals(channel.layer()) && "GENERAL".equals(question.priority())
                         && repository.sampledRecently(enterprise, brand, planId, question.id(), channel.id())) continue;
                 sample(enterprise, brand, batch, time, channel, question, tally);
@@ -213,15 +213,15 @@ public class MonitoringService {
                 write(Map.of("simulated", true, "channels", metrics.size())), write(metrics));
     }
 
-    private void sample(long enterprise, long brand, long batch, LocalDateTime time, Channel channel, Question question, Tally tally) {
-        List<Fact> standards = repository.activeFacts(enterprise, brand, question.id());
+    private void sample(long enterprise, long brand, long batch, LocalDateTime time, MonitoringChannelRow channel, MonitoringQuestionRow question, Tally tally) {
+        List<MonitoringFactRow> standards = repository.activeFacts(enterprise, brand, question.id());
         String firstFact = standards.isEmpty() ? null : standards.get(0).factContent();
         var sample = SimulatedMonitoring.collect(question.id(), channel.id(), channel.name(), firstFact);
         long result = repository.insertSimulatedResult(enterprise, brand, batch, time, channel, question,
                 write(standards), write(Map.of("simulated", true, "channelId", channel.id())),
                 sample.answer(), RULE_VERSION);
         long assessment = repository.insertAssessment(result, RULE_VERSION, sample.mentioned(), sample.recommended());
-        for (Fact standard : standards) {
+        for (MonitoringFactRow standard : standards) {
             repository.insertSimulatedFactCheck(assessment, standard.id(), sample.accurate());
         }
         if (sample.cited()) {
@@ -249,6 +249,4 @@ public class MonitoringService {
         try { return json.readValue(value, IDS); }
         catch (JsonProcessingException e) { throw new IllegalStateException("Invalid monitor plan", e); }
     }
-
-
 }

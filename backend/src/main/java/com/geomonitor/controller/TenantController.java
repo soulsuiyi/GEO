@@ -8,9 +8,18 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import com.geomonitor.dto.AddMemberRequest;
+import com.geomonitor.dto.BrandResponse;
+import com.geomonitor.dto.CreateBrandRequest;
+import com.geomonitor.dto.CreateEnterpriseRequest;
+import com.geomonitor.dto.CreateMemberRequest;
+import com.geomonitor.dto.EnterpriseResponse;
+import com.geomonitor.dto.MemberResponse;
+import com.geomonitor.dto.StatusRequest;
+import com.geomonitor.dto.UpdateBrandRequest;
+import com.geomonitor.dto.UpdateMemberRequest;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.TenantService;
-import com.geomonitor.service.TenantService.*;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -25,66 +34,64 @@ public class TenantController {
     }
 
     @GetMapping("/platform/enterprises")
-    public List<NamedResource> enterprises(@AuthenticationPrincipal Jwt jwt) {
-        return tenants.enterprises(auth.current(jwt));
+    public List<EnterpriseResponse> enterprises(@AuthenticationPrincipal Jwt jwt) {
+        return tenants.enterprises(auth.current(jwt)).stream().map(EnterpriseResponse::from).toList();
     }
 
     @PostMapping("/platform/enterprises")
     @ResponseStatus(HttpStatus.CREATED)
-    public NamedResource createEnterprise(@AuthenticationPrincipal Jwt jwt, @RequestBody EnterpriseInput input) {
-        return tenants.createEnterprise(auth.current(jwt), input);
+    public EnterpriseResponse createEnterprise(@AuthenticationPrincipal Jwt jwt, @RequestBody CreateEnterpriseRequest input) {
+        return EnterpriseResponse.from(tenants.createEnterprise(auth.current(jwt), input));
     }
 
     @PatchMapping("/platform/enterprises/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void enterpriseStatus(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @RequestBody Status input) {
+    public void enterpriseStatus(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @RequestBody StatusRequest input) {
         tenants.enterpriseStatus(auth.current(jwt), id, input.status());
     }
 
     @GetMapping("/members")
-    public List<Member> members(@AuthenticationPrincipal Jwt jwt) {
-        return tenants.members(auth.current(jwt));
+    public List<MemberResponse> members(@AuthenticationPrincipal Jwt jwt) {
+        return tenants.members(auth.current(jwt)).stream().map(MemberResponse::from).toList();
     }
 
     @PostMapping("/members")
     @ResponseStatus(HttpStatus.CREATED)
-    public Member createMember(@AuthenticationPrincipal Jwt jwt, @RequestBody MemberInput input) {
-        return tenants.createMember(auth.current(jwt), input);
+    public MemberResponse createMember(@AuthenticationPrincipal Jwt jwt, @RequestBody CreateMemberRequest input) {
+        return MemberResponse.from(tenants.createMember(auth.current(jwt), input));
     }
 
     @PostMapping("/platform/enterprises/{enterpriseId}/members/existing")
     @ResponseStatus(HttpStatus.CREATED)
-    public Member addMember(@AuthenticationPrincipal Jwt jwt, @PathVariable long enterpriseId,
-                            @RequestBody ExistingMemberInput input) {
-        return tenants.addExistingMember(auth.current(jwt), enterpriseId, input);
+    public MemberResponse addMember(@AuthenticationPrincipal Jwt jwt, @PathVariable long enterpriseId,
+                            @RequestBody AddMemberRequest input) {
+        return MemberResponse.from(tenants.addExistingMember(auth.current(jwt), enterpriseId, input));
     }
 
     @PatchMapping("/members/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changeMember(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @RequestBody MemberChange input) {
+    public void changeMember(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @RequestBody UpdateMemberRequest input) {
         tenants.changeMember(auth.current(jwt), id, input);
     }
 
     @GetMapping("/brands")
-    public List<Brand> brands(@AuthenticationPrincipal Jwt jwt) {
-        return tenants.brands(auth.current(jwt));
+    public List<BrandResponse> brands(@AuthenticationPrincipal Jwt jwt) {
+        return tenants.brands(auth.current(jwt)).stream().map(BrandResponse::from).toList();
     }
 
     @GetMapping("/brands/{id}")
-    public Brand brand(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
-        return tenants.brand(auth.current(jwt), id);
+    public BrandResponse brand(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
+        return BrandResponse.from(tenants.brand(auth.current(jwt), id));
     }
 
     @PostMapping("/brands")
     @ResponseStatus(HttpStatus.CREATED)
-    public Brand createBrand(@AuthenticationPrincipal Jwt jwt, @RequestBody BrandInput input) {
-        return tenants.createBrand(auth.current(jwt), input);
+    public BrandResponse createBrand(@AuthenticationPrincipal Jwt jwt, @RequestBody CreateBrandRequest input) {
+        return BrandResponse.from(tenants.createBrand(auth.current(jwt), input));
     }
 
     @PatchMapping("/brands/{id}")
-    public Brand changeBrand(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @RequestBody BrandChange input) {
-        return tenants.changeBrand(auth.current(jwt), id, input);
+    public BrandResponse changeBrand(@AuthenticationPrincipal Jwt jwt, @PathVariable long id, @RequestBody UpdateBrandRequest input) {
+        return BrandResponse.from(tenants.changeBrand(auth.current(jwt), id, input));
     }
-
-    public record Status(String status) {}
 }

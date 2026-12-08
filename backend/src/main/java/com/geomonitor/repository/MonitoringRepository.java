@@ -5,15 +5,21 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.geomonitor.dto.DiagnosisReportResponse;
-import com.geomonitor.dto.MonitoringResultResponse;
-import com.geomonitor.dto.MonitoringTrendResponse;
-import com.geomonitor.entity.MonitoringPlan;
-import com.geomonitor.entity.MonitoringGap;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
+
+import com.geomonitor.entity.MonitoringGap;
+import com.geomonitor.entity.MonitoringPlan;
+import com.geomonitor.repository.projection.DiagnosisReportRow;
+import com.geomonitor.repository.projection.DueMonitoringPlanRow;
+import com.geomonitor.repository.projection.MonitoringChannelRow;
+import com.geomonitor.repository.projection.MonitoringFactRow;
+import com.geomonitor.repository.projection.MonitoringQuestionRow;
+import com.geomonitor.repository.projection.MonitoringResultRow;
+import com.geomonitor.repository.projection.MonitoringTrendRow;
+import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
 
 @Repository
 @Profile("mysql")
@@ -24,16 +30,16 @@ public class MonitoringRepository {
         this.db = db;
     }
 
-    public List<DiagnosisReportResponse> reports(long enterpriseId, long brandId) {
+    public List<DiagnosisReportRow> reports(long enterpriseId, long brandId) {
         return db.sql("""
                 SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot
                 FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
                   AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
                 WHERE r.enterprise_id=? AND r.brand_id=? ORDER BY r.id DESC LIMIT 100
-                """).params(enterpriseId, brandId).query(DiagnosisReportResponse.class).list();
+                """).params(enterpriseId, brandId).query(DiagnosisReportRow.class).list();
     }
 
-    public List<MonitoringResultResponse> results(long enterpriseId, long brandId, long batchId) {
+    public List<MonitoringResultRow> results(long enterpriseId, long brandId, long batchId) {
         return db.sql("""
                 SELECT r.id,p.name AS platform,r.source_layer,r.question_snapshot,r.answer_full_text,r.captured_at,
                        ci.source_url,ci.cited_snippet
@@ -42,10 +48,10 @@ public class MonitoringRepository {
                 JOIN platform_channel c ON c.id=t.channel_id JOIN platform p ON p.id=c.platform_id
                 LEFT JOIN monitor_citation ci ON ci.result_id=r.id AND ci.sequence_no=1
                 WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=? ORDER BY r.id
-                """).params(enterpriseId, brandId, batchId).query(MonitoringResultResponse.class).list();
+                """).params(enterpriseId, brandId, batchId).query(MonitoringResultRow.class).list();
     }
 
-    public List<MonitoringTrendResponse> trends(long enterpriseId, long brandId, String ruleVersion) {
+    public List<MonitoringTrendRow> trends(long enterpriseId, long brandId, String ruleVersion) {
         return db.sql("""
                 SELECT DATE(r.captured_at) AS day,p.name AS platform,r.source_layer,
                     COUNT(DISTINCT t.question_id) AS samples,
@@ -57,7 +63,7 @@ public class MonitoringRepository {
                 JOIN result_assessment a ON a.result_id=r.id AND a.rule_version=?
                 WHERE r.enterprise_id=? AND r.brand_id=? AND r.captured_at>=UTC_DATE()-INTERVAL 29 DAY
                 GROUP BY DATE(r.captured_at),p.name,r.source_layer ORDER BY day DESC,p.name,r.source_layer
-                """).params(ruleVersion, enterpriseId, brandId).query(MonitoringTrendResponse.class).list();
+                """).params(ruleVersion, enterpriseId, brandId).query(MonitoringTrendRow.class).list();
     }
 
     public List<MonitoringGap> gaps(long enterpriseId, long brandId, long batchId) {
@@ -124,14 +130,14 @@ public class MonitoringRepository {
                 .params(status, enterpriseId, brandId, id).update();
     }
 
-    public List<DuePlan> duePlans() {
+    public List<DueMonitoringPlanRow> duePlans() {
         return db.sql("""
                 SELECT p.id,p.enterprise_id,p.brand_id,p.created_by FROM monitor_plan p
                 JOIN brand b ON b.enterprise_id=p.enterprise_id AND b.id=p.brand_id AND b.status='ACTIVE'
                 JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
                 WHERE p.status='ACTIVE' AND p.next_run_at<=UTC_TIMESTAMP(6)
                 ORDER BY p.next_run_at LIMIT 12
-                """).query(DuePlan.class).list();
+                """).query(DueMonitoringPlanRow.class).list();
     }
 
     public boolean lockActiveBrand(long enterpriseId, long brandId) {
@@ -169,7 +175,7 @@ public class MonitoringRepository {
         return report.getKey().longValue();
     }
 
-    public List<Fact> activeFacts(long enterprise, long brand, long questionId) {
+    public List<MonitoringFactRow> activeFacts(long enterprise, long brand, long questionId) {
         return db.sql("""
                 SELECT r.id,r.fact_content FROM question_fact f JOIN brand_knowledge k
                   ON k.id=f.knowledge_id AND k.brand_id=f.brand_id AND k.enterprise_id=f.enterprise_id
@@ -180,11 +186,11 @@ public class MonitoringRepository {
                     WHERE x.knowledge_id=k.id AND x.status='APPROVED'
                     AND (x.effective_at IS NULL OR x.effective_at<=UTC_TIMESTAMP(6)))
                 AND (r.expires_at IS NULL OR r.expires_at>UTC_TIMESTAMP(6)) ORDER BY r.id
-                """).params(enterprise, brand, questionId).query(Fact.class).list();
+                """).params(enterprise, brand, questionId).query(MonitoringFactRow.class).list();
     }
 
-    public long insertSimulatedResult(long enterprise, long brand, long batch, LocalDateTime time, Channel channel,
-                                      Question question, String factSnapshot, String samplingSnapshot,
+    public long insertSimulatedResult(long enterprise, long brand, long batch, LocalDateTime time, MonitoringChannelRow channel,
+                                      MonitoringQuestionRow question, String factSnapshot, String samplingSnapshot,
                                       String answer, String ruleVersion) {
         var taskKey = new GeneratedKeyHolder();
         db.sql("""
@@ -237,40 +243,34 @@ public class MonitoringRepository {
                 """).params(enterprise, brand, plan, question, channel).query(Boolean.class).single();
     }
 
-    public List<Question> questions(long enterprise, long brand) {
+    public List<MonitoringQuestionRow> questions(long enterprise, long brand) {
         return db.sql("""
                 SELECT id,category,priority,question_text,standard_answer FROM question
                 WHERE enterprise_id=? AND brand_id=? AND status='ACTIVE' AND confirmed_at IS NOT NULL
                 ORDER BY priority='CORE' DESC,id LIMIT 101
-                """).params(enterprise, brand).query(Question.class).list();
+                """).params(enterprise, brand).query(MonitoringQuestionRow.class).list();
     }
 
-    public List<Channel> channels() {
+    public List<MonitoringChannelRow> channels() {
         return db.sql("""
                 SELECT c.id,p.name,c.source_layer AS layer FROM platform_channel c
                 JOIN platform p ON p.id=c.platform_id WHERE c.enabled=TRUE AND p.enabled=TRUE ORDER BY c.id
-                """).query(Channel.class).list();
+                """).query(MonitoringChannelRow.class).list();
     }
 
-    public Optional<DiagnosisReportResponse> report(long enterprise, long brand, long id) {
+    public Optional<DiagnosisReportRow> report(long enterprise, long brand, long id) {
         return db.sql("""
                 SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot
                 FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
                 AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
                 WHERE r.enterprise_id=? AND r.brand_id=? AND r.id=?
-                """).params(enterprise, brand, id).query(DiagnosisReportResponse.class).optional();
+                """).params(enterprise, brand, id).query(DiagnosisReportRow.class).optional();
     }
 
-    public Optional<StoredPlan> plan(long enterprise, long brand, long id) {
+    public Optional<StoredMonitoringPlanRow> plan(long enterprise, long brand, long id) {
         return db.sql("""
                 SELECT question_ids,channel_ids,interval_days,status,next_run_at FROM monitor_plan
                 WHERE enterprise_id=? AND brand_id=? AND id=? FOR UPDATE
-                """).params(enterprise, brand, id).query(StoredPlan.class).optional();
+                """).params(enterprise, brand, id).query(StoredMonitoringPlanRow.class).optional();
     }
-
-    public record Question(long id, String category, String priority, String questionText, String standardAnswer) {}
-    public record Channel(long id, String name, String layer) {}
-    public record Fact(long id, String factContent) {}
-    public record StoredPlan(String questionIds, String channelIds, int intervalDays, String status, LocalDateTime nextRunAt) {}
-    public record DuePlan(long id, long enterpriseId, long brandId, long createdBy) {}
 }

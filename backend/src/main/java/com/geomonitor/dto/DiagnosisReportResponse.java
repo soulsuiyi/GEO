@@ -2,4 +2,11 @@ package com.geomonitor.dto;
 
 import java.time.LocalDateTime;
 
-public record DiagnosisReportResponse(long id, long batchId, Long planId, String status, String ruleVersion, LocalDateTime createdAt, String metricsSnapshot) {}
+import com.geomonitor.repository.projection.DiagnosisReportRow;
+
+public record DiagnosisReportResponse(long id, long batchId, Long planId, String status, String ruleVersion, LocalDateTime createdAt, String metricsSnapshot) {
+    public static DiagnosisReportResponse from(DiagnosisReportRow row) {
+        return new DiagnosisReportResponse(row.id(), row.batchId(), row.planId(), row.status(), row.ruleVersion(),
+                row.createdAt(), row.metricsSnapshot());
+    }
+}

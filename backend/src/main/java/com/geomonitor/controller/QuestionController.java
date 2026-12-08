@@ -9,10 +9,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import com.geomonitor.dto.QuestionRequest;
+import com.geomonitor.dto.QuestionResponse;
+import com.geomonitor.dto.StatusRequest;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.QuestionService;
-import com.geomonitor.service.QuestionService.Input;
-import com.geomonitor.service.QuestionService.Question;
 
 @RestController
 @RequestMapping("/api/v1/brands/{brandId}/questions")
@@ -27,8 +28,8 @@ public class QuestionController {
     }
 
     @GetMapping
-    public List<Question> list(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
-        return questions.list(auth.current(jwt),brandId);
+    public List<QuestionResponse> list(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
+        return questions.list(auth.current(jwt),brandId).stream().map(QuestionResponse::from).toList();
     }
 
     @GetMapping("/{id}/facts")
@@ -37,27 +38,25 @@ public class QuestionController {
     }
 
     @PostMapping("/candidates")
-    public List<Input> candidates(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
+    public List<QuestionRequest> candidates(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
         return questions.candidates(auth.current(jwt),brandId);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String,Long> create(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@RequestBody Input input) {
+    public Map<String,Long> create(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@RequestBody QuestionRequest input) {
         return Map.of("id",questions.create(auth.current(jwt),brandId,input));
     }
 
     @PutMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void update(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,@RequestBody Input input) {
+    public void update(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,@RequestBody QuestionRequest input) {
         questions.update(auth.current(jwt),brandId,id,input);
     }
 
     @PatchMapping("/{id}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void status(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,@RequestBody Status input) {
+    public void status(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId,@PathVariable long id,@RequestBody StatusRequest input) {
         questions.changeStatus(auth.current(jwt),brandId,id,input.status());
     }
-
-    public record Status(String status) {}
 }

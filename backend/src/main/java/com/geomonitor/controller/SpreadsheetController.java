@@ -20,6 +20,10 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.dto.FactRequest;
+import com.geomonitor.dto.ImportSummary;
+import com.geomonitor.dto.QuestionRequest;
+import com.geomonitor.dto.RowError;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.KnowledgeService;
 import com.geomonitor.service.QuestionService;
@@ -62,7 +66,7 @@ public class SpreadsheetController {
         requireWriter(actor);
         knowledge.list(actor,brandId);
         return read(file,KNOWLEDGE,row -> knowledge.create(actor,brandId,
-                new KnowledgeService.FactInput(cell(row,0),cell(row,1),null,null)));
+                new FactRequest(cell(row,0),cell(row,1),null,null)));
     }
 
     @PostMapping(value="/questions",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -71,7 +75,7 @@ public class SpreadsheetController {
         var actor=auth.current(jwt);
         requireWriter(actor);
         questions.list(actor,brandId);
-        return read(file,QUESTIONS,row -> questions.create(actor,brandId,new QuestionService.Input(
+        return read(file,QUESTIONS,row -> questions.create(actor,brandId,new QuestionRequest(
                 cell(row,0),cell(row,1),cell(row,2),cell(row,3),cell(row,4),cell(row,5),"IMPORT",List.of())));
     }
 
@@ -136,7 +140,4 @@ public class SpreadsheetController {
     private static void requireWriter(AuthService.Viewer actor) {
         if (!List.of("ENTERPRISE_ADMIN","OPERATOR").contains(actor.role())) throw AuthService.forbidden();
     }
-
-    public record RowError(int row,String message) {}
-    public record ImportSummary(int inserted,List<RowError> errors) {}
 }
