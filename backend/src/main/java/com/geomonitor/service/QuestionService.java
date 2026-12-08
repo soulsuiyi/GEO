@@ -2,7 +2,6 @@ package com.geomonitor.service;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +9,13 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.geomonitor.common.enums.EnumCodes;
+import com.geomonitor.common.enums.QuestionCategory;
+import com.geomonitor.common.enums.QuestionIntent;
+import com.geomonitor.common.enums.QuestionPerspective;
+import com.geomonitor.common.enums.QuestionPriority;
+import com.geomonitor.common.enums.QuestionSource;
+import com.geomonitor.common.enums.RecordStatus;
 import com.geomonitor.dto.QuestionRequest;
 import com.geomonitor.entity.Question;
 import com.geomonitor.repository.QuestionRepository;
@@ -18,11 +24,6 @@ import com.geomonitor.service.AuthService.Viewer;
 @Service
 @Profile("mysql")
 public class QuestionService {
-    private static final Set<String> CATEGORY = Set.of("BRAND","PRODUCT","PURCHASE","CORRECTION");
-    private static final Set<String> PERSPECTIVE = Set.of("DECIDER","USER","COMPARER");
-    private static final Set<String> INTENT = Set.of("LEARN","COMPARE","VERIFY","AVOID","BUY");
-    private static final Set<String> PRIORITY = Set.of("CORE","GENERAL");
-    private static final Set<String> SOURCES = Set.of("MANUAL","IMPORT","AI");
     private final QuestionRepository repository;
     private final BrandAccessService brandAccess;
     private final boolean simulationEnabled;
@@ -54,16 +55,16 @@ public class QuestionService {
         }
         String brand = brandAccess.brandName(actor, brandId);
         return List.of(
-                new QuestionRequest("BRAND","DECIDER","LEARN",brand+"主要提供哪些产品或服务？",null,"CORE","AI",List.of()),
-                new QuestionRequest("PRODUCT","USER","VERIFY","如何核验"+brand+"的服务能力和适用场景？",null,"GENERAL","AI",List.of()),
-                new QuestionRequest("PURCHASE","COMPARER","COMPARE","选择"+brand+"时可以比较哪些条件？",null,"GENERAL","AI",List.of()));
+                new QuestionRequest(QuestionCategory.BRAND.name(),QuestionPerspective.DECIDER.name(),QuestionIntent.LEARN.name(),brand+"主要提供哪些产品或服务？",null,QuestionPriority.CORE.name(),QuestionSource.AI.name(),List.of()),
+                new QuestionRequest(QuestionCategory.PRODUCT.name(),QuestionPerspective.USER.name(),QuestionIntent.VERIFY.name(),"如何核验"+brand+"的服务能力和适用场景？",null,QuestionPriority.GENERAL.name(),QuestionSource.AI.name(),List.of()),
+                new QuestionRequest(QuestionCategory.PURCHASE.name(),QuestionPerspective.COMPARER.name(),QuestionIntent.COMPARE.name(),"选择"+brand+"时可以比较哪些条件？",null,QuestionPriority.GENERAL.name(),QuestionSource.AI.name(),List.of()));
     }
 
     @Transactional
     public long create(Viewer actor,long brandId,QuestionRequest input) {
         brandAccess.requireEditor(actor);
         brandAccess.lockWritableBrand(actor,brandId);
-        String source=oneOf(input.sourceType(),SOURCES,"无效的问题来源");
+        String source=oneOf(input.sourceType(),QuestionSource.values(),"无效的问题来源");
 
         input = validateQuestion(input);
         long id = repository.insert(actor.enterpriseId(), brandId, actor.userId(), source, input.category(), input.userPerspective(), input.intentType(), input.questionText(), input.standardAnswer(), input.priority());
@@ -88,8 +89,8 @@ public class QuestionService {
         brandAccess.requireEditor(actor);
         brandAccess.lockWritableBrand(actor,brandId);
         requireQuestion(actor,brandId,id);
-        oneOf(status,Set.of("ACTIVE","DISABLED"),"无效的问题状态");
-        if ("ACTIVE".equals(status)) {
+        oneOf(status,RecordStatus.values(),"无效的问题状态");
+        if (RecordStatus.ACTIVE.name().equals(status)) {
             repository.enable(actor.enterpriseId(), brandId, id, actor.userId());
         } else {
             repository.disable(actor.enterpriseId(), brandId, id);
@@ -123,15 +124,17 @@ public class QuestionService {
         String answer=input.standardAnswer()==null || input.standardAnswer().isBlank() ? null
                 : AuthService.required(input.standardAnswer(),12000,"标准答案最多 12000 个字符");
         return new QuestionRequest(
-                oneOf(input.category(), CATEGORY, "无效的问题分类"),
-                oneOf(input.userPerspective(), PERSPECTIVE, "无效的用户视角"),
-                oneOf(input.intentType(), INTENT, "无效的意图"),
+                oneOf(input.category(), QuestionCategory.values(), "无效的问题分类"),
+                oneOf(input.userPerspective(), QuestionPerspective.values(), "无效的用户视角"),
+                oneOf(input.intentType(), QuestionIntent.values(), "无效的意图"),
                 AuthService.required(input.questionText(), 4000, "请输入问题，最多 4000 个字符"),
-                answer, oneOf(input.priority(), PRIORITY, "无效的优先级"), input.sourceType(), input.factIds());
+                answer, oneOf(input.priority(), QuestionPriority.values(), "无效的优先级"), input.sourceType(), input.factIds());
     }
 
-    private static String oneOf(String value,Set<String> values,String error) {
-        if(value==null || !values.contains(value)){throw KnowledgeService.badRequest(error);}
+    private static String oneOf(String value, Enum<?>[] values, String error) {
+        if (!EnumCodes.contains(value, values)) {
+            throw KnowledgeService.badRequest(error);
+        }
         return value;
     }
 

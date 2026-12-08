@@ -20,6 +20,10 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.constants.SpreadsheetConstants;
+import com.geomonitor.common.enums.EnterpriseRole;
+import com.geomonitor.common.enums.EnumCodes;
+import com.geomonitor.common.enums.QuestionSource;
 import com.geomonitor.dto.FactRequest;
 import com.geomonitor.dto.ImportSummary;
 import com.geomonitor.dto.QuestionRequest;
@@ -32,9 +36,6 @@ import com.geomonitor.service.QuestionService;
 @RequestMapping("/api/v1/brands/{brandId}/spreadsheets")
 @Profile("mysql")
 public class SpreadsheetController {
-    private static final String XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    private static final List<String> KNOWLEDGE=List.of("事实内容","证据链接");
-    private static final List<String> QUESTIONS=List.of("分类","用户视角","意图","问题","标准答案","优先级");
     private final AuthService auth;
     private final KnowledgeService knowledge;
     private final QuestionService questions;
@@ -49,14 +50,14 @@ public class SpreadsheetController {
     public ResponseEntity<byte[]> exportFacts(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) throws IOException {
         var data=knowledge.overview(auth.current(jwt),brandId).stream()
                 .map(f->List.of(f.factContent(),empty(f.evidenceUrl()))).toList();
-        return data("knowledge.xlsx",KNOWLEDGE,data);
+        return data("knowledge.xlsx",SpreadsheetConstants.KNOWLEDGE_HEADERS,data);
     }
 
     @GetMapping("/questions")
     public ResponseEntity<byte[]> exportQuestions(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) throws IOException {
         var data=questions.list(auth.current(jwt),brandId).stream().map(q->List.of(q.category(),q.userPerspective(),
                 q.intentType(),q.questionText(),empty(q.standardAnswer()),q.priority())).toList();
-        return data("questions.xlsx",QUESTIONS,data);
+        return data("questions.xlsx",SpreadsheetConstants.QUESTION_HEADERS,data);
     }
 
     @PostMapping(value="/knowledge",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -65,7 +66,7 @@ public class SpreadsheetController {
         var actor=auth.current(jwt);
         requireWriter(actor);
         knowledge.list(actor,brandId);
-        return read(file,KNOWLEDGE,row -> knowledge.create(actor,brandId,
+        return read(file,SpreadsheetConstants.KNOWLEDGE_HEADERS,row -> knowledge.create(actor,brandId,
                 new FactRequest(cell(row,0),cell(row,1),null,null)));
     }
 
@@ -75,8 +76,8 @@ public class SpreadsheetController {
         var actor=auth.current(jwt);
         requireWriter(actor);
         questions.list(actor,brandId);
-        return read(file,QUESTIONS,row -> questions.create(actor,brandId,new QuestionRequest(
-                cell(row,0),cell(row,1),cell(row,2),cell(row,3),cell(row,4),cell(row,5),"IMPORT",List.of())));
+        return read(file,SpreadsheetConstants.QUESTION_HEADERS,row -> questions.create(actor,brandId,new QuestionRequest(
+                cell(row,0),cell(row,1),cell(row,2),cell(row,3),cell(row,4),cell(row,5),QuestionSource.IMPORT.name(),List.of())));
     }
 
     private ImportSummary read(MultipartFile file,List<String> headers,Consumer<Row> insert) throws IOException {
@@ -113,7 +114,7 @@ public class SpreadsheetController {
             populate(sheet.createRow(0),header);
             for (int i=0;i<values.size();i++) populate(sheet.createRow(i+1),values.get(i));
             workbook.write(output);
-            return ResponseEntity.ok().contentType(MediaType.parseMediaType(XLSX))
+            return ResponseEntity.ok().contentType(MediaType.parseMediaType(SpreadsheetConstants.XLSX_MEDIA_TYPE))
                     .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename="+filename).body(output.toByteArray());
         }
     }
@@ -138,6 +139,6 @@ public class SpreadsheetController {
     }
 
     private static void requireWriter(AuthService.Viewer actor) {
-        if (!List.of("ENTERPRISE_ADMIN","OPERATOR").contains(actor.role())) throw AuthService.forbidden();
+        if (!EnumCodes.contains(actor.role(), EnterpriseRole.ENTERPRISE_ADMIN, EnterpriseRole.OPERATOR)) throw AuthService.forbidden();
     }
 }

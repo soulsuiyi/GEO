@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.enums.PlatformRole;
+import com.geomonitor.common.enums.RecordStatus;
 import com.geomonitor.dto.AuthTokens;
 import com.geomonitor.dto.MembershipResponse;
 import com.geomonitor.entity.AuthSession;
@@ -56,10 +58,10 @@ public class AuthService {
         }
         UserAccount user = repository.findAccount(login).orElse(null);
         boolean matches = passwords.matches(password, user == null ? absentUserHash : user.passwordHash());
-        if (!matches || user == null || !"ACTIVE".equals(user.status())) {
+        if (!matches || user == null || !RecordStatus.ACTIVE.name().equals(user.status())) {
             throw unauthorized();
         }
-        if (enterpriseId == null && !"PLATFORM_ADMIN".equals(user.platformRole())) {
+        if (enterpriseId == null && !PlatformRole.PLATFORM_ADMIN.name().equals(user.platformRole())) {
             enterpriseId = memberships(user.id()).stream().findFirst().map(MembershipResponse::id)
                     .orElseThrow(AuthService::forbidden);
         }

@@ -4,8 +4,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 final class SimulatedMonitoring {
-    static final String RULE_VERSION = "SIMULATION-V1";
-
     private SimulatedMonitoring() {}
 
     static Sample collect(long questionId, long channelId, String channelName, String fact) {

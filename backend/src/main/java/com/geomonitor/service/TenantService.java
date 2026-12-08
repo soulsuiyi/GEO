@@ -12,6 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.enums.EnterpriseRole;
+import com.geomonitor.common.enums.EnumCodes;
+import com.geomonitor.common.enums.PlatformRole;
+import com.geomonitor.common.enums.RecordStatus;
 import com.geomonitor.dto.AddMemberRequest;
 import com.geomonitor.dto.CreateBrandRequest;
 import com.geomonitor.dto.CreateEnterpriseRequest;
@@ -52,10 +56,10 @@ public class TenantService {
         } catch (DuplicateKeyException e) {
             throw conflict("企业编码已存在");
         }
-        long admin = createUser(input.loginName(), input.password(), "NONE");
-        insertMembership(id, admin, "ENTERPRISE_ADMIN");
+        long admin = createUser(input.loginName(), input.password(), PlatformRole.NONE.name());
+        insertMembership(id, admin, EnterpriseRole.ENTERPRISE_ADMIN.name());
         audit(actor, id, null, "CREATE", "ENTERPRISE", id);
-        return new Enterprise(id, code, name, "ACTIVE");
+        return new Enterprise(id, code, name, RecordStatus.ACTIVE.name());
     }
 
     @Transactional
@@ -65,7 +69,7 @@ public class TenantService {
         if (repository.updateEnterpriseStatus(id, status) == 0) {
             throw notFound();
         }
-        if ("DISABLED".equals(status)) {
+        if (RecordStatus.DISABLED.name().equals(status)) {
             repository.revokeEnterpriseSessions(id);
         }
         audit(actor, id, null, "STATUS", "ENTERPRISE", id);
@@ -82,10 +86,10 @@ public class TenantService {
         String role = memberRole(input.role());
         lockEnterprise(actor);
         String login = AuthService.required(input.loginName(), 128, "请输入登录账号");
-        long id = createUser(login, input.password(), "NONE");
+        long id = createUser(login, input.password(), PlatformRole.NONE.name());
         insertMembership(actor.enterpriseId(), id, role);
         audit(actor, actor.enterpriseId(), null, "CREATE", "MEMBER", id);
-        return new EnterpriseMemberRow(id, login, role, "ACTIVE");
+        return new EnterpriseMemberRow(id, login, role, RecordStatus.ACTIVE.name());
     }
 
     @Transactional
@@ -101,7 +105,7 @@ public class TenantService {
             throw conflict("该账号已经是本企业成员");
         }
         audit(actor, enterpriseId, null, "ADD", "MEMBER", id);
-        return new EnterpriseMemberRow(id, login, role, "ACTIVE");
+        return new EnterpriseMemberRow(id, login, role, RecordStatus.ACTIVE.name());
     }
 
     @Transactional
@@ -115,14 +119,14 @@ public class TenantService {
         long enterprise = actor.enterpriseId();
         lockEnterprise(actor);
         String previous = repository.memberRole(enterprise, id).orElseThrow(TenantService::notFound);
-        if ("ENTERPRISE_ADMIN".equals(previous) && (!role.equals(previous) || !"ACTIVE".equals(status))) {
+        if (EnterpriseRole.ENTERPRISE_ADMIN.name().equals(previous) && (!role.equals(previous) || !RecordStatus.ACTIVE.name().equals(status))) {
             long others = repository.countOtherAdmins(enterprise, id);
             if (others == 0) {
                 throw conflict("企业须保留至少一名启用的管理员");
             }
         }
         repository.updateMember(enterprise, id, role, status);
-        if ("DISABLED".equals(status)) {
+        if (RecordStatus.DISABLED.name().equals(status)) {
             repository.revokeMemberSessions(enterprise, id);
         }
         audit(actor, enterprise, null, "UPDATE", "MEMBER", id);
@@ -174,7 +178,7 @@ public class TenantService {
         }
         long count = repository.countPlatformAdmins();
         if (count == 0) {
-            createUser(login, password, "PLATFORM_ADMIN");
+            createUser(login, password, PlatformRole.PLATFORM_ADMIN.name());
         }
     }
 
@@ -218,7 +222,7 @@ public class TenantService {
     }
 
     private static String requireStatus(String status) {
-        if (!"ACTIVE".equals(status) && !"DISABLED".equals(status)) {
+        if (!EnumCodes.contains(status, RecordStatus.values())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的状态");
         }
         return status;
@@ -229,14 +233,14 @@ public class TenantService {
     }
 
     private static String memberRole(String role) {
-        if (role == null || !List.of("ENTERPRISE_ADMIN","OPERATOR","REVIEWER","VIEWER").contains(role)) {
+        if (!EnumCodes.contains(role, EnterpriseRole.values())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的企业角色");
         }
         return role;
     }
 
     private static void requirePlatform(Viewer actor) {
-        if (actor.enterpriseId() != null || !"PLATFORM_ADMIN".equals(actor.role())) {
+        if (actor.enterpriseId() != null || !PlatformRole.PLATFORM_ADMIN.name().equals(actor.role())) {
             throw AuthService.forbidden();
         }
     }
@@ -249,14 +253,14 @@ public class TenantService {
 
     private static void requireEnterpriseAdmin(Viewer actor) {
         requireEnterprise(actor);
-        if (!"ENTERPRISE_ADMIN".equals(actor.role())) {
+        if (!EnterpriseRole.ENTERPRISE_ADMIN.name().equals(actor.role())) {
             throw AuthService.forbidden();
         }
     }
 
     private static void requireBrandWriter(Viewer actor) {
         requireEnterprise(actor);
-        if (!"ENTERPRISE_ADMIN".equals(actor.role()) && !"OPERATOR".equals(actor.role())) {
+        if (!EnterpriseRole.ENTERPRISE_ADMIN.name().equals(actor.role()) && !EnterpriseRole.OPERATOR.name().equals(actor.role())) {
             throw AuthService.forbidden();
         }
     }

@@ -1,12 +1,12 @@
 package com.geomonitor.service;
 
-import java.util.List;
-
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.enums.EnterpriseRole;
+import com.geomonitor.common.enums.EnumCodes;
 import com.geomonitor.repository.BrandAccessRepository;
 import com.geomonitor.service.AuthService.Viewer;
 
@@ -33,7 +33,7 @@ public class BrandAccessService {
     }
 
     void requireEditor(Viewer actor) {
-        if (!List.of("ENTERPRISE_ADMIN","OPERATOR").contains(actor.role())) {
+        if (!EnumCodes.contains(actor.role(), EnterpriseRole.ENTERPRISE_ADMIN, EnterpriseRole.OPERATOR)) {
             throw AuthService.forbidden();
         }
     }

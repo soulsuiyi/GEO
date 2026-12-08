@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import com.geomonitor.common.constants.AuthConstants;
 import com.geomonitor.dto.AuthTokens;
 import com.geomonitor.dto.LoginRequest;
 import com.geomonitor.dto.ProfileResponse;
@@ -29,7 +30,6 @@ import com.geomonitor.service.AuthService;
 @RequestMapping("/api/v1/auth")
 @Profile("mysql")
 public class AuthController {
-    private static final String REFRESH_COOKIE = "geo_refresh";
     private final AuthService auth;
 
     public AuthController(AuthService auth) {
@@ -42,7 +42,7 @@ public class AuthController {
     }
 
     @PostMapping(value = "/refresh", headers = "X-GEO-Refresh=1")
-    public ResponseEntity<Map<String, String>> refresh(@CookieValue(value = REFRESH_COOKIE, required = false) String token,
+    public ResponseEntity<Map<String, String>> refresh(@CookieValue(value = AuthConstants.REFRESH_COOKIE, required = false) String token,
                                                        HttpServletRequest request) {
         return tokenResponse(auth.refresh(token), request);
     }
@@ -73,7 +73,7 @@ public class AuthController {
     }
 
     private ResponseCookie cookie(String value, Duration age, HttpServletRequest request) {
-        return ResponseCookie.from(REFRESH_COOKIE, value).httpOnly(true).secure(request.isSecure())
+        return ResponseCookie.from(AuthConstants.REFRESH_COOKIE, value).httpOnly(true).secure(request.isSecure())
                 .sameSite("Strict").path("/api/v1/auth").maxAge(age).build();
     }
 }

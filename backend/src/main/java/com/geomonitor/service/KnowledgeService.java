@@ -9,6 +9,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.enums.EnterpriseRole;
+import com.geomonitor.common.enums.EnumCodes;
+import com.geomonitor.common.enums.KnowledgeRevisionStatus;
 import com.geomonitor.dto.FactRequest;
 import com.geomonitor.dto.ReviewFactRequest;
 import com.geomonitor.entity.KnowledgeRevision;
@@ -67,7 +70,7 @@ public class KnowledgeService {
         brandAccess.lockWritableBrand(actor, brandId);
         fact(actor, brandId, factId, true);
         KnowledgeRevision latest = repository.latestRevision(factId);
-        if ("DRAFT".equals(latest.status()) || "PENDING".equals(latest.status())) {
+        if (KnowledgeRevisionStatus.DRAFT.name().equals(latest.status()) || KnowledgeRevisionStatus.PENDING.name().equals(latest.status())) {
             throw conflict("当前事实已有草稿或待审核版本");
         }
         long id = insertRevision(actor, factId, latest.revisionNo()+1, input);
@@ -92,14 +95,14 @@ public class KnowledgeService {
 
     @Transactional
     public void review(Viewer actor, long brandId, long factId, long revisionId, ReviewFactRequest input) {
-        if (!List.of("ENTERPRISE_ADMIN","REVIEWER").contains(actor.role())) {
+        if (!EnumCodes.contains(actor.role(), EnterpriseRole.ENTERPRISE_ADMIN, EnterpriseRole.REVIEWER)) {
             throw AuthService.forbidden();
         }
-        if (!"APPROVED".equals(input.decision()) && !"REJECTED".equals(input.decision())) {
+        if (!KnowledgeRevisionStatus.APPROVED.name().equals(input.decision()) && !KnowledgeRevisionStatus.REJECTED.name().equals(input.decision())) {
             throw badRequest("审核结论无效");
         }
         String reason = input.reason() == null ? null : input.reason().strip();
-        if (reason != null && reason.length()>1000 || "REJECTED".equals(input.decision()) && (reason==null || reason.isBlank())) {
+        if (reason != null && reason.length()>1000 || KnowledgeRevisionStatus.REJECTED.name().equals(input.decision()) && (reason==null || reason.isBlank())) {
             throw badRequest("驳回时填写原因，最多 1000 个字符");
         }
         brandAccess.lockWritableBrand(actor,brandId);
@@ -108,7 +111,7 @@ public class KnowledgeService {
             throw conflict("仅待审核版本可以审批");
         }
         repository.insertReview(revisionId, actor.userId(), input.decision(), reason);
-        if ("APPROVED".equals(input.decision())) {
+        if (KnowledgeRevisionStatus.APPROVED.name().equals(input.decision())) {
             repository.activateRevision(actor.enterpriseId(), brandId, factId, revisionId);
         }
         audit(actor,brandId,input.decision(),factId);

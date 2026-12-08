@@ -5,7 +5,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -17,6 +16,11 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geomonitor.common.enums.EnterpriseRole;
+import com.geomonitor.common.enums.EnumCodes;
+import com.geomonitor.common.enums.GapType;
+import com.geomonitor.common.enums.MonitoringPlanStatus;
+import com.geomonitor.common.enums.QuestionPriority;
 import com.geomonitor.dto.CreateGapRequest;
 import com.geomonitor.dto.CreateMonitoringPlanRequest;
 import com.geomonitor.entity.MonitoringGap;
@@ -34,7 +38,7 @@ import com.geomonitor.service.AuthService.Viewer;
 import com.geomonitor.service.SimulatedMonitoring.Summary;
 import com.geomonitor.service.SimulatedMonitoring.Tally;
 
-import static com.geomonitor.service.SimulatedMonitoring.RULE_VERSION;
+import static com.geomonitor.common.constants.MonitoringConstants.SIMULATION_RULE_VERSION;
 
 @Service
 @Profile("mysql")
@@ -82,7 +86,7 @@ public class MonitoringService {
 
     public List<MonitoringTrendRow> trends(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
-        return repository.trends(actor.enterpriseId(), brandId, RULE_VERSION);
+        return repository.trends(actor.enterpriseId(), brandId, SIMULATION_RULE_VERSION);
     }
 
     public List<MonitoringGap> gaps(Viewer actor, long brandId, long reportId) {
@@ -92,12 +96,12 @@ public class MonitoringService {
 
     @Transactional
     public void addGap(Viewer actor, long brandId, long reportId, CreateGapRequest input) {
-        if (!List.of("ENTERPRISE_ADMIN","OPERATOR","REVIEWER").contains(actor.role())) {
+        if (!EnumCodes.contains(actor.role(), EnterpriseRole.ENTERPRISE_ADMIN, EnterpriseRole.OPERATOR, EnterpriseRole.REVIEWER)) {
             throw AuthService.forbidden();
         }
         brandAccess.lockWritableBrand(actor, brandId);
         DiagnosisReportRow report = report(actor, brandId, reportId);
-        if (input.gapType() == null || !Set.of("NOT_SEEN","NOT_UNDERSTOOD","NOT_TRUSTED","NOT_ANSWERED").contains(input.gapType())) {
+        if (!EnumCodes.contains(input.gapType(), GapType.values())) {
             throw KnowledgeService.badRequest("无效的缺口分类");
         }
         String description = AuthService.required(input.description(), 4000,"请填写缺口说明");
@@ -145,7 +149,7 @@ public class MonitoringService {
     public void changePlan(Viewer actor, long brandId, long id, String status) {
         brandAccess.requireEditor(actor);
         brandAccess.lockWritableBrand(actor, brandId);
-        if (!"ACTIVE".equals(status) && !"PAUSED".equals(status)) {
+        if (!EnumCodes.contains(status, MonitoringPlanStatus.values())) {
             throw KnowledgeService.badRequest("无效的计划状态");
         }
         repository.plan(actor.enterpriseId(), brandId, id).orElseThrow(KnowledgeService::notFound);
@@ -175,7 +179,7 @@ public class MonitoringService {
 
     private long runPlan(long enterprise, long brand, long id, long actor, boolean scheduled) {
         StoredMonitoringPlanRow plan = repository.plan(enterprise, brand, id).orElseThrow(KnowledgeService::notFound);
-        if (!"ACTIVE".equals(plan.status())) {
+        if (!MonitoringPlanStatus.ACTIVE.name().equals(plan.status())) {
             if (scheduled) return 0;
             throw KnowledgeService.conflict("请先启用计划");
         }
@@ -202,14 +206,14 @@ public class MonitoringService {
         for (MonitoringChannelRow channel : channels) {
             Tally tally = new Tally();
             for (MonitoringQuestionRow question : questions) {
-                if (planId != null && "REAL".equals(channel.layer()) && "GENERAL".equals(question.priority())
+                if (planId != null && "REAL".equals(channel.layer()) && QuestionPriority.GENERAL.name().equals(question.priority())
                         && repository.sampledRecently(enterprise, brand, planId, question.id(), channel.id())) continue;
                 sample(enterprise, brand, batch, time, channel, question, tally);
             }
             if (tally.hasSamples()) metrics.add(tally.summary(channel.name(), channel.layer()));
         }
         if (metrics.isEmpty()) throw KnowledgeService.conflict("这一轮没有到期的采集样本");
-        return repository.insertReport(enterprise, brand, actor, batch, time, RULE_VERSION,
+        return repository.insertReport(enterprise, brand, actor, batch, time, SIMULATION_RULE_VERSION,
                 write(Map.of("simulated", true, "channels", metrics.size())), write(metrics));
     }
 
@@ -219,8 +223,8 @@ public class MonitoringService {
         var sample = SimulatedMonitoring.collect(question.id(), channel.id(), channel.name(), firstFact);
         long result = repository.insertSimulatedResult(enterprise, brand, batch, time, channel, question,
                 write(standards), write(Map.of("simulated", true, "channelId", channel.id())),
-                sample.answer(), RULE_VERSION);
-        long assessment = repository.insertAssessment(result, RULE_VERSION, sample.mentioned(), sample.recommended());
+                sample.answer(), SIMULATION_RULE_VERSION);
+        long assessment = repository.insertAssessment(result, SIMULATION_RULE_VERSION, sample.mentioned(), sample.recommended());
         for (MonitoringFactRow standard : standards) {
             repository.insertSimulatedFactCheck(assessment, standard.id(), sample.accurate());
         }
