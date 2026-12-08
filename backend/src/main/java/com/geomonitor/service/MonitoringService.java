@@ -68,6 +68,7 @@ public class MonitoringService {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    /** 返回当前默认采集模式及可选平台，选择范围在提交时再次校验。 */
     public DiagnosisOptionsResponse options(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
         return strategies.stream().filter(CollectionStrategy::enabled).findFirst()
@@ -75,6 +76,7 @@ public class MonitoringService {
                 .orElseGet(() -> DiagnosisOptionsResponse.from("DISABLED", List.of()));
     }
 
+    /** 先在准备事务内校验品牌和选择范围，再按策略决定是否在事务外执行。 */
     public long diagnose(Viewer actor, long brandId, CreateDiagnosisRequest input) {
         LongSupplier execution = transaction.execute(status -> {
             CollectionStrategy strategy = currentStrategy();
@@ -154,6 +156,7 @@ public class MonitoringService {
         var questions = repository.questions(actor.enterpriseId(), brandId);
         var source = input.sourceReportId() == null ? null
                 : repository.report(actor.enterpriseId(), brandId, input.sourceReportId()).orElseThrow(KnowledgeService::notFound);
+        // 由历史报告建计划时按原口径找回采集模式，避免受当前默认模式影响。
         CollectionStrategy strategy = source == null ? currentStrategy() : strategies.stream()
                 .filter(candidate -> candidate.ruleVersion().equals(source.ruleVersion()))
                 .findFirst().filter(CollectionStrategy::enabled).orElseThrow(MonitoringService::modeUnavailable);
@@ -216,6 +219,7 @@ public class MonitoringService {
             if (scheduled) return () -> 0L;
             throw KnowledgeService.conflict("请先启用计划");
         }
+        // 取得计划行锁后复核到期时间，防止多个调度实例执行同一轮。
         if (scheduled && plan.nextRunAt().isAfter(now())) return () -> 0L;
         if (strategy.external() && repository.hasUnfinishedPlanBatch(enterprise, brand, id)) {
             if (scheduled) return () -> 0L;
@@ -244,6 +248,7 @@ public class MonitoringService {
             throw KnowledgeService.conflict("单次最多处理 " + strategy.maxQuestions() + " 道已启用问题");
         }
         var start = now();
+        // 保存发起时的平台和渠道，供历史汇总回查。
         var platformSnapshot = write(Map.of("mode", strategy.mode(), "channels", channels));
         long batchId = repository.insertBatch(enterprise, brand, planId, trigger, start, platformSnapshot);
         var batch = new CollectionBatch(enterprise, brand, actor, planId, batchId, start, platformSnapshot);
@@ -272,6 +277,7 @@ public class MonitoringService {
                 var sample = strategy.collect(channel, question, input.facts());
                 var finished = now();
 
+                // 每条外部采样独立回写。先复核企业和品牌仍启用，再保存本条任务与结果。
                 if (strategy.external()) {
                     transaction.executeWithoutResult(status -> {
                         lockActiveBrand(batch);
@@ -311,6 +317,7 @@ public class MonitoringService {
             return;
         }
 
+        // 调用失败仍有任务和尝试记录，报告可以保留被选中但没有回答的平台。
         long task = repository.insertApiTask(batch.enterprise(), batch.brand(), batch.id(), input.question().id(),
                 channel.id(), started, finished, sample.failure(), Math.max(0, Duration.between(started, finished).toMillis()));
         if (sample.failure() != null) return;
@@ -331,6 +338,7 @@ public class MonitoringService {
                 strategy.ruleVersion(), batch.platformSnapshot(), write(summary));
     }
 
+    /** Spring 按策略顺序注入列表，首个启用策略用于新建诊断和计划。 */
     private CollectionStrategy currentStrategy() {
         return strategies.stream().filter(CollectionStrategy::enabled).findFirst()
                 .orElseThrow(MonitoringService::modeUnavailable);
@@ -344,6 +352,7 @@ public class MonitoringService {
         return repository.channels().stream().filter(strategy::supports).toList();
     }
 
+    /** 在当前模式的可用渠道内核对每个选中平台，避免遗漏无效平台后仍执行其余任务。 */
     private List<MonitoringChannelRow> selectChannels(CollectionStrategy strategy, List<Long> platformIds) {
         if (platformIds == null || platformIds.isEmpty() || platformIds.stream().anyMatch(id -> id == null || id <= 0)) {
             throw KnowledgeService.badRequest("请选择至少一个可用平台");
@@ -365,8 +374,10 @@ public class MonitoringService {
         return questions.stream().limit(effective).toList();
     }
 
+    /** 本批题目、标准答案及生效事实，作为回答追溯和本地核验的依据。 */
     private record QuestionSnapshot(MonitoringQuestionRow question, List<MonitoringFactRow> facts) {}
 
+    /** 单轮采集的租户范围、计划关联及发起时快照。 */
     private record CollectionBatch(long enterprise, long brand, long actor, Long planId, long id,
                                    LocalDateTime start, String platformSnapshot) {}
 

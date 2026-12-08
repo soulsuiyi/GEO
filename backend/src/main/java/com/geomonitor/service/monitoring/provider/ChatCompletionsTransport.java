@@ -32,6 +32,16 @@ final class ChatCompletionsTransport {
         this.environment = environment;
     }
 
+    /**
+     * 读取适配器指定前缀的服务端配置，发起一次兼容接口调用。
+     * 失败时返回任务可记录的编码，避免将供应商响应正文和凭据带入失败记录。
+     *
+     * @param prefix 环境变量前缀，后接 API_KEY、API_ENDPOINT 或 MODEL
+     * @param defaultEndpoint 适配器提供的默认端点
+     * @param defaultModel 适配器提供的默认模型名
+     * @param question 发送给模型的题目正文
+     * @return 回答及供应商返回的引用，或标准化的失败编码
+     */
     Response collect(String prefix, String defaultEndpoint, String defaultModel, String question) {
         String key = environment.getProperty(prefix + "_API_KEY", "").strip();
         if (key.isEmpty()) return Response.failed("API_KEY_MISSING");
@@ -39,6 +49,7 @@ final class ChatCompletionsTransport {
         String model = environment.getProperty(prefix + "_MODEL", defaultModel);
         try {
             URI uri = URI.create(endpoint);
+            // 本地接口替身可用 HTTP，其他端点要求 HTTPS。
             boolean local = "127.0.0.1".equals(uri.getHost()) || "localhost".equalsIgnoreCase(uri.getHost());
             if (uri.getHost() == null || uri.getUserInfo() != null
                     || (!"https".equals(uri.getScheme()) && !(local && "http".equals(uri.getScheme())))) {
@@ -71,6 +82,7 @@ final class ChatCompletionsTransport {
         }
     }
 
+    /** 从平台明确返回的引用字段取证，按 URL 去重并保留出现顺序。 */
     private static List<Citation> citations(JsonNode payload, JsonNode message) {
         var found = new LinkedHashMap<String, Citation>();
         for (JsonNode list : List.of(payload.path("citations"), message.path("annotations"))) {

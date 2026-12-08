@@ -5,7 +5,12 @@ import java.util.stream.Collectors;
 
 import com.geomonitor.repository.projection.MonitoringChannelRow;
 
-/** 当前采集模式下可选择的平台。 */
+/**
+ * 当前默认模式的采集选项。
+ *
+ * @param mode 默认模式编码，所有策略关闭时为 DISABLED
+ * @param platforms 此模式下具备可用渠道的平台列表
+ */
 public record DiagnosisOptionsResponse(String mode, List<PlatformOption> platforms) {
     public static DiagnosisOptionsResponse from(String mode, List<MonitoringChannelRow> channels) {
         var groups = channels.stream().collect(Collectors.groupingBy(MonitoringChannelRow::platformId,
@@ -15,5 +20,12 @@ public record DiagnosisOptionsResponse(String mode, List<PlatformOption> platfor
                 rows.stream().map(MonitoringChannelRow::layer).distinct().toList())).toList());
     }
 
+    /**
+     * 一个可选检测平台。
+     *
+     * @param id 平台 ID，发起诊断时提交此值
+     * @param name 平台展示名称
+     * @param layers 当前模式下该平台的可用来源层
+     */
     public record PlatformOption(long id, String name, List<String> layers) {}
 }

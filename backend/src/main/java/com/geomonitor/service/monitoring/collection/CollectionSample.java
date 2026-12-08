@@ -2,11 +2,34 @@ package com.geomonitor.service.monitoring.collection;
 
 import java.util.List;
 
-/** 一次采样的标准结果。模拟核验数据只在模拟模式下产生。 */
+/**
+ * 一次采样的标准结果。
+ *
+ * @param answer 回答原文，失败时为空
+ * @param model 返回的模型版本或模拟口径标识，失败时为空
+ * @param citations 供应商返回的真实引用，缺失时为空列表
+ * @param failure 标准失败编码，成功时为空
+ * @param simulation 模拟判定数据，真实采集时为空
+ */
 public record CollectionSample(String answer, String model, List<Citation> citations, String failure,
                                SimulationAssessment simulation) {
+    /**
+     * 接口返回的引用证据。
+     *
+     * @param url 来源链接
+     * @param snippet 平台返回的片段，未返回时为空
+     */
     public record Citation(String url, String snippet) {}
 
+    /**
+     * 本地模拟核验标记。
+     *
+     * @param mentioned 样本是否提及目标品牌
+     * @param recommended 样本是否推荐目标品牌
+     * @param accurate 模拟事实核验是否正确
+     * @param cited 样本是否生成模拟引用
+     * @param valid 模拟引用是否有效
+     */
     public record SimulationAssessment(boolean mentioned, boolean recommended, boolean accurate, boolean cited,
                                        boolean valid) {}
 }

@@ -4,12 +4,28 @@ import java.util.List;
 
 /** 模型平台适配接口。调用端只传问题正文，供应商凭据由适配器读取。 */
 public interface PlatformClient {
+    /** 对应数据库 platform.code。新增供应商时注册同编码的适配器及 API 渠道。 */
     String platformCode();
 
+    /** 适配器只接收问题正文，并把供应商响应转换为统一结果。 */
     Response collect(String question);
 
+    /**
+     * 供应商返回的引用。
+     *
+     * @param url 引用来源链接
+     * @param snippet 对应原文片段，供应商未返回时为空
+     */
     record Citation(String url, String snippet) {}
 
+    /**
+     * 供应商适配后的采集响应。
+     *
+     * @param answer 回答原文，失败时为空
+     * @param model 平台返回的模型版本，缺失时使用请求模型
+     * @param citations 供应商返回的有效链接格式引用，缺失时为空列表
+     * @param failure 标准失败编码，成功时为空
+     */
     record Response(String answer, String model, List<Citation> citations, String failure) {
         static Response failed(String failure) {
             return new Response(null, null, List.of(), failure);

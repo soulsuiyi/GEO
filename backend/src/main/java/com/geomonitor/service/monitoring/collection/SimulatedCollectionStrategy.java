@@ -41,6 +41,7 @@ final class SimulatedCollectionStrategy implements CollectionStrategy {
     public boolean external() { return false; }
 
     @Override
+    /** 模拟模式可按各已启用渠道生成对应来源层的样本。 */
     public boolean supports(MonitoringChannelRow channel) { return true; }
 
     @Override
@@ -116,6 +117,7 @@ final class SimulatedCollectionStrategy implements CollectionStrategy {
                     score, score == null ? null : grade(score));
         }
     }
+    /** 模拟模式的渠道汇总。缺少对应分母时，该百分比或综合评分为空。 */
     record Summary(String platform, String layer, int samples, Double mentioned, Double recommended, Double accuracy,
                           Double citationValidity, Integer score, String grade) implements ChannelSummary {}
 }

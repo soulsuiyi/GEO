@@ -23,11 +23,13 @@ import static com.geomonitor.common.constants.MonitoringConstants.API_RULE_VERSI
 @Profile("mysql")
 @Order(0)
 final class ApiCollectionStrategy implements CollectionStrategy {
+    /** 小样本 API 联调的单批题量上限。 */
     private static final int MAX_QUESTIONS = 10;
     private final Map<String, PlatformClient> clients;
     private final boolean enabled;
 
     ApiCollectionStrategy(List<PlatformClient> clients, @Value("${GEO_REAL_API_ENABLED:false}") boolean enabled) {
+        // 平台编码是唯一的路由键，重复注册会在启动时暴露配置错误。
         this.clients = clients.stream().collect(Collectors.toUnmodifiableMap(PlatformClient::platformCode, Function.identity()));
         this.enabled = enabled;
     }
@@ -64,6 +66,7 @@ final class ApiCollectionStrategy implements CollectionStrategy {
     }
 
     @Override
+    /** 失败样本计入本批题量。事实准确性和引用有效性留待正式核验。 */
     public ChannelSummary summarize(MonitoringChannelRow channel, List<Observation> observations) {
         int succeeded = (int) observations.stream().filter(item -> item.sample().failure() == null).count();
         int failed = observations.size() - succeeded;

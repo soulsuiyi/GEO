@@ -142,6 +142,7 @@ public class MonitoringRepository {
                 """).param("modes", enabledModes).query(DueMonitoringPlanRow.class).list();
     }
 
+    /** 在计划锁内检查最近三分钟是否有无报告批次，防止重复启动同一计划。 */
     public boolean hasUnfinishedPlanBatch(long enterprise, long brand, long planId) {
         return db.sql("""
                 SELECT EXISTS(SELECT 1 FROM monitor_batch b
@@ -163,6 +164,7 @@ public class MonitoringRepository {
                 .params(nextRunAt, id, enterpriseId, brandId).update();
     }
 
+    /** 持久化发起时选定的平台及渠道，保留该批次的检测范围。 */
     public long insertBatch(long enterprise, long brand, Long planId, String trigger, LocalDateTime time, String platformSnapshot) {
         var batchKey = new GeneratedKeyHolder();
         db.sql("""
@@ -286,6 +288,7 @@ public class MonitoringRepository {
                 """).params(enterprise, brand, id).query(StoredMonitoringPlanRow.class).optional();
     }
 
+    /** 直接从失败任务读取，覆盖全平台采集失败且没有结果行的情况。 */
     public List<MonitoringFailureRow> failures(long enterprise, long brand, long batch) {
         return db.sql("""
                 SELECT t.id AS task_id, p.name AS platform, c.source_layer, t.outcome_code AS failure_code
@@ -296,6 +299,7 @@ public class MonitoringRepository {
                 """).params(enterprise, brand, batch).query(MonitoringFailureRow.class).list();
     }
 
+    /** 记录本次调用的完成状态与首次尝试，失败时也保留失败编码和耗时。 */
     public long insertApiTask(long enterprise, long brand, long batch, long question, long channel,
                               LocalDateTime started, LocalDateTime finished, String failure, long durationMs) {
         String status = failure == null ? "SUCCEEDED" : "FAILED";
@@ -314,6 +318,7 @@ public class MonitoringRepository {
         return task;
     }
 
+    /** 保存外部回答和本地题目快照，调用方仅在采集成功后写入。 */
     public long insertApiResult(long enterprise, long brand, long task, MonitoringQuestionRow question,
                                 String facts, String sampling, String answer, String model, LocalDateTime captured) {
         var key = new GeneratedKeyHolder();
@@ -328,6 +333,7 @@ public class MonitoringRepository {
         return key.getKey().longValue();
     }
 
+    /** 保存实际返回的引用，初始状态为待核验。 */
     public void insertApiCitation(long result, int sequence, String url, String snippet) {
         db.sql("""
                 INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status)
