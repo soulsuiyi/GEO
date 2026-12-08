@@ -1,3 +1,11 @@
 package com.geomonitor.repository.projection;
 
+/**
+ * 调度器读取的到期计划，仅包含执行所需的标识。
+ *
+ * @param id {@code monitor_plan.id}，监控计划 ID
+ * @param enterpriseId {@code monitor_plan.enterprise_id}，所属企业 ID
+ * @param brandId {@code monitor_plan.brand_id}，所属品牌 ID
+ * @param createdBy {@code monitor_plan.created_by}，创建人账号 ID
+ */
 public record DueMonitoringPlanRow(long id, long enterpriseId, long brandId, long createdBy) {}

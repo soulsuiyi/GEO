@@ -3,6 +3,7 @@ package com.geomonitor.service;
 import java.util.HashSet;
 import java.util.Set;
 
+/** 为本地联调生成可重复的模拟回答，并按渠道汇总诊断指标。 */
 final class SimulatedMonitoring {
     private SimulatedMonitoring() {}
 
@@ -36,6 +37,7 @@ final class SimulatedMonitoring {
         return "隐形";
     }
 
+    /** 累计一个渠道的样本、事实和引用统计，供该渠道生成汇总指标与诊断分数。 */
     static final class Tally {
         int samples, mentions, recommendations, facts, correct, citations, valid;
         final Set<String> scenarios = new HashSet<>();
