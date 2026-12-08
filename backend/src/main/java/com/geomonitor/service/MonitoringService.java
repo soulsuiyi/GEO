@@ -4,12 +4,11 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -43,8 +42,10 @@ import com.geomonitor.repository.projection.MonitoringResultRow;
 import com.geomonitor.repository.projection.MonitoringTrendRow;
 import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
 import com.geomonitor.service.AuthService.Viewer;
-import com.geomonitor.service.SimulatedMonitoring.Summary;
-import com.geomonitor.service.SimulatedMonitoring.Tally;
+import com.geomonitor.service.monitoring.collection.CollectionSample;
+import com.geomonitor.service.monitoring.collection.CollectionStrategy;
+import com.geomonitor.service.monitoring.collection.CollectionStrategy.ChannelSummary;
+import com.geomonitor.service.monitoring.collection.CollectionStrategy.Observation;
 
 import static com.geomonitor.common.constants.MonitoringConstants.SIMULATION_RULE_VERSION;
 
@@ -55,46 +56,36 @@ public class MonitoringService {
     private final MonitoringRepository repository;
     private final ObjectMapper json;
     private final BrandAccessService brandAccess;
-    private static final String API = "API";
-    private static final String SIMULATED = "SIMULATED";
-    private static final String API_RULE_VERSION = "API-CAPTURE-V1";
-    private static final int MAX_API_QUESTIONS = 10;
-    private final boolean simulationEnabled;
-    private final boolean apiEnabled;
-    private final ModelApiClient apiClient;
+    private final List<CollectionStrategy> strategies;
     private final TransactionTemplate transaction;
 
     public MonitoringService(MonitoringRepository repository, ObjectMapper json, BrandAccessService brandAccess,
-                             ModelApiClient apiClient, PlatformTransactionManager transactionManager,
-                             @Value("${GEO_SIMULATION_ENABLED:false}") boolean simulationEnabled,
-                             @Value("${GEO_REAL_API_ENABLED:false}") boolean apiEnabled) {
+                             List<CollectionStrategy> strategies, PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.json = json;
         this.brandAccess = brandAccess;
-        this.simulationEnabled = simulationEnabled;
-        this.apiEnabled = apiEnabled;
-        this.apiClient = apiClient;
+        this.strategies = List.copyOf(strategies);
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
     public DiagnosisOptionsResponse options(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
-        String mode = currentMode();
-        return DiagnosisOptionsResponse.from(mode, availableChannels(mode));
+        return strategies.stream().filter(CollectionStrategy::enabled).findFirst()
+                .map(strategy -> DiagnosisOptionsResponse.from(strategy.mode(), availableChannels(strategy)))
+                .orElseGet(() -> DiagnosisOptionsResponse.from("DISABLED", List.of()));
     }
 
     public long diagnose(Viewer actor, long brandId, CreateDiagnosisRequest input) {
         LongSupplier execution = transaction.execute(status -> {
-            String mode = currentMode();
-            ensureMode(mode);
+            CollectionStrategy strategy = currentStrategy();
             brandAccess.requireEditor(actor);
             brandAccess.lockWritableBrand(actor, brandId);
-            var channels = selectChannels(mode, input.platformIds());
-            var questions = limitQuestions(mode, repository.questions(actor.enterpriseId(), brandId), input.questionLimit());
+            var channels = selectChannels(strategy, input.platformIds());
+            var questions = limitQuestions(strategy, repository.questions(actor.enterpriseId(), brandId), input.questionLimit());
             if (questions.isEmpty()) {
                 throw KnowledgeService.conflict("请先确认并启用至少一个监测问题");
             }
-            return prepareRun(actor.enterpriseId(), brandId, actor.userId(), null, "MANUAL", questions, channels, mode);
+            return prepareRun(actor.enterpriseId(), brandId, actor.userId(), null, "MANUAL", questions, channels, strategy);
         });
         return execution.getAsLong();
     }
@@ -163,13 +154,14 @@ public class MonitoringService {
         var questions = repository.questions(actor.enterpriseId(), brandId);
         var source = input.sourceReportId() == null ? null
                 : repository.report(actor.enterpriseId(), brandId, input.sourceReportId()).orElseThrow(KnowledgeService::notFound);
-        String mode = source == null ? currentMode() : API_RULE_VERSION.equals(source.ruleVersion()) ? API : SIMULATED;
-        ensureMode(mode);
+        CollectionStrategy strategy = source == null ? currentStrategy() : strategies.stream()
+                .filter(candidate -> candidate.ruleVersion().equals(source.ruleVersion()))
+                .findFirst().filter(CollectionStrategy::enabled).orElseThrow(MonitoringService::modeUnavailable);
         List<Long> questionIds;
         List<Long> channelIds;
         if (source == null) {
-            questionIds = limitQuestions(mode, questions, input.questionLimit()).stream().map(MonitoringQuestionRow::id).toList();
-            channelIds = selectChannels(mode, input.platformIds()).stream().map(MonitoringChannelRow::id).toList();
+            questionIds = limitQuestions(strategy, questions, input.questionLimit()).stream().map(MonitoringQuestionRow::id).toList();
+            channelIds = selectChannels(strategy, input.platformIds()).stream().map(MonitoringChannelRow::id).toList();
         } else {
             if (!"READY".equals(source.status())) throw KnowledgeService.conflict("报告尚未完成");
             // 采集失败也会保留任务，继承报告时仍包含失败的渠道。
@@ -181,7 +173,7 @@ public class MonitoringService {
             throw KnowledgeService.conflict("没有仍启用的问题或渠道");
         }
         return repository.insertPlan(actor.enterpriseId(), brandId, actor.userId(), name, input.sourceReportId(),
-                write(questionIds), write(channelIds), input.intervalDays(), now().plusDays(input.intervalDays()), mode);
+                write(questionIds), write(channelIds), input.intervalDays(), now().plusDays(input.intervalDays()), strategy.mode());
     }
 
     @Transactional
@@ -205,8 +197,8 @@ public class MonitoringService {
     }
 
     public List<DueMonitoringPlanRow> duePlans() {
-        if (!simulationEnabled && !apiEnabled) return List.of();
-        return repository.duePlans(simulationEnabled, apiEnabled);
+        var enabledModes = strategies.stream().filter(CollectionStrategy::enabled).map(CollectionStrategy::mode).toList();
+        return enabledModes.isEmpty() ? List.of() : repository.duePlans(enabledModes);
     }
 
     public void runDue(DueMonitoringPlanRow due) {
@@ -217,21 +209,22 @@ public class MonitoringService {
 
     private LongSupplier preparePlan(long enterprise, long brand, long id, long actor, boolean scheduled) {
         StoredMonitoringPlanRow plan = repository.plan(enterprise, brand, id).orElseThrow(KnowledgeService::notFound);
-        String mode = plan.collectionMode();
-        ensureMode(mode);
+        CollectionStrategy strategy = strategies.stream()
+                .filter(candidate -> candidate.mode().equals(plan.collectionMode()) && candidate.enabled())
+                .findFirst().orElseThrow(MonitoringService::modeUnavailable);
         if (!MonitoringPlanStatus.ACTIVE.name().equals(plan.status())) {
             if (scheduled) return () -> 0L;
             throw KnowledgeService.conflict("请先启用计划");
         }
         if (scheduled && plan.nextRunAt().isAfter(now())) return () -> 0L;
-        if (API.equals(mode) && repository.hasUnfinishedPlanBatch(enterprise, brand, id)) {
+        if (strategy.external() && repository.hasUnfinishedPlanBatch(enterprise, brand, id)) {
             if (scheduled) return () -> 0L;
             throw KnowledgeService.conflict("该计划已有采集批次在运行");
         }
         var questionIds = read(plan.questionIds());
         var channelIds = read(plan.channelIds());
         var questions = repository.questions(enterprise, brand).stream().filter(q -> questionIds.contains(q.id())).toList();
-        var channels = availableChannels(mode).stream().filter(c -> channelIds.contains(c.id())).toList();
+        var channels = availableChannels(strategy).stream().filter(c -> channelIds.contains(c.id())).toList();
         if (questions.isEmpty() || channels.size() != channelIds.size()) {
             if (scheduled) {
                 repository.updateNextRun(enterprise, brand, id, now().plusDays(plan.intervalDays()));
@@ -240,145 +233,142 @@ public class MonitoringService {
             throw KnowledgeService.conflict("计划中的问题或渠道已停用");
         }
         repository.updateNextRun(enterprise, brand, id, now().plusDays(plan.intervalDays()));
-        return prepareRun(enterprise, brand, actor, id, scheduled ? "SCHEDULED" : "MANUAL", questions, channels, mode);
+        return prepareRun(enterprise, brand, actor, id, scheduled ? "SCHEDULED" : "MANUAL", questions, channels, strategy);
     }
 
     private LongSupplier prepareRun(long enterprise, long brand, long actor, Long planId, String trigger,
-                                    List<MonitoringQuestionRow> questions, List<MonitoringChannelRow> channels, String mode) {
+                                    List<MonitoringQuestionRow> questions, List<MonitoringChannelRow> channels,
+                                    CollectionStrategy strategy) {
         if (channels.isEmpty()) throw KnowledgeService.conflict("暂无启用的采集渠道");
-        if (questions.size() > 100) throw KnowledgeService.conflict("单次最多处理 100 道已启用问题");
-        var time = now();
-        var platformSnapshot = write(Map.of("mode", mode, "channels", channels));
-        long batch = repository.insertBatch(enterprise, brand, planId, trigger, time, platformSnapshot);
-        if (SIMULATED.equals(mode)) {
-            long report = runSimulation(enterprise, brand, actor, planId, batch, time, questions, channels, platformSnapshot);
-            return () -> report;
+        if (questions.size() > strategy.maxQuestions()) {
+            throw KnowledgeService.conflict("单次最多处理 " + strategy.maxQuestions() + " 道已启用问题");
         }
+        var start = now();
+        var platformSnapshot = write(Map.of("mode", strategy.mode(), "channels", channels));
+        long batchId = repository.insertBatch(enterprise, brand, planId, trigger, start, platformSnapshot);
+        var batch = new CollectionBatch(enterprise, brand, actor, planId, batchId, start, platformSnapshot);
 
-        // 读取快照并提交事务后才调用外部模型，避免网络等待期间长时间持有品牌或计划锁。
-        var inputs = questions.stream().map(question -> new ApiQuestion(question,
-                write(repository.activeFacts(enterprise, brand, question.id())))).toList();
-        return () -> runApi(enterprise, brand, actor, batch, time, inputs, channels, platformSnapshot);
+        // 读取事实快照后先提交批次，外部调用期间不持有品牌或计划锁。
+        var inputs = questions.stream().map(question -> new QuestionSnapshot(question,
+                repository.activeFacts(enterprise, brand, question.id()))).toList();
+        if (strategy.external()) return () -> collectBatch(batch, inputs, channels, strategy);
+        long reportId = collectBatch(batch, inputs, channels, strategy);
+        return () -> reportId;
     }
 
-    private long runSimulation(long enterprise, long brand, long actor, Long planId, long batch, LocalDateTime time,
-                               List<MonitoringQuestionRow> questions, List<MonitoringChannelRow> channels,
-                               String platformSnapshot) {
-        List<Summary> metrics = new ArrayList<>();
-        for (MonitoringChannelRow channel : channels) {
-            Tally tally = new Tally();
-            for (MonitoringQuestionRow question : questions) {
-                // 持续计划的真实端渠道对普通题采用 7 天采样间隔；单次诊断不受此限制。
-                if (planId != null && "REAL".equals(channel.layer()) && QuestionPriority.GENERAL.name().equals(question.priority())
-                        && repository.sampledRecently(enterprise, brand, planId, question.id(), channel.id())) continue;
-                sample(enterprise, brand, batch, time, channel, question, tally);
-            }
-            if (tally.hasSamples()) metrics.add(tally.summary(channel.name(), channel.layer()));
-        }
-        if (metrics.isEmpty()) throw KnowledgeService.conflict("这一轮没有到期的采集样本");
-        return repository.insertReport(enterprise, brand, actor, batch, time, time.plusSeconds(1), SIMULATION_RULE_VERSION,
-                platformSnapshot, write(metrics));
-    }
-
-    private void sample(long enterprise, long brand, long batch, LocalDateTime time, MonitoringChannelRow channel, MonitoringQuestionRow question, Tally tally) {
-        List<MonitoringFactRow> standards = repository.activeFacts(enterprise, brand, question.id());
-        String firstFact = standards.isEmpty() ? null : standards.get(0).factContent();
-        var sample = SimulatedMonitoring.collect(question.id(), channel.id(), channel.name(), firstFact);
-        // 保存本轮的题目、标准答案、事实版本和采集配置，便于内容变更后回查报告依据。
-        long result = repository.insertSimulatedResult(enterprise, brand, batch, time, channel, question,
-                write(standards), write(Map.of("simulated", true, "channelId", channel.id())),
-                sample.answer(), SIMULATION_RULE_VERSION);
-        long assessment = repository.insertAssessment(result, SIMULATION_RULE_VERSION, sample.mentioned(), sample.recommended());
-        for (MonitoringFactRow standard : standards) {
-            repository.insertSimulatedFactCheck(assessment, standard.id(), sample.accurate());
-        }
-        if (sample.cited()) {
-            repository.insertSimulatedCitation(result, sample.valid());
-        }
-        tally.record(sample, standards.size(), question.category());
-    }
-
-    private long runApi(long enterprise, long brand, long actor, long batch, LocalDateTime start,
-                        List<ApiQuestion> questions, List<MonitoringChannelRow> channels, String platformSnapshot) {
-        List<ApiSummary> summary = new ArrayList<>();
+    private long collectBatch(CollectionBatch batch, List<QuestionSnapshot> questions,
+                              List<MonitoringChannelRow> channels, CollectionStrategy strategy) {
+        List<ChannelSummary> summary = new ArrayList<>();
         for (var channel : channels) {
-            int succeeded = 0;
-            for (var question : questions) {
+            List<Observation> observations = new ArrayList<>();
+            for (var input : questions) {
+                var question = input.question();
+                // 持续监控中，真实端渠道的普通题采用 7 天采样间隔。
+                if (batch.planId() != null && "REAL".equals(channel.layer())
+                        && QuestionPriority.GENERAL.name().equals(question.priority())
+                        && repository.sampledRecently(batch.enterprise(), batch.brand(), batch.planId(),
+                                question.id(), channel.id())) continue;
                 var started = now();
-                var sample = apiClient.collect(channel.platformCode(), question.question().questionText());
+                var sample = strategy.collect(channel, question, input.facts());
                 var finished = now();
-                transaction.executeWithoutResult(status -> {
-                    if (!repository.lockActiveBrand(enterprise, brand)) throw KnowledgeService.notFound();
-                    long task = repository.insertApiTask(enterprise, brand, batch, question.question().id(),
-                            channel.id(), started, finished, sample.failure(),
-                            Math.max(0, Duration.between(started, finished).toMillis()));
-                    if (sample.failure() == null) {
-                        long result = repository.insertApiResult(enterprise, brand, task, question.question(), question.facts(),
-                                write(Map.of("simulated", false, "channelId", channel.id())), sample.answer(), sample.model(), finished);
-                        int sequence = 1;
-                        for (var citation : sample.citations()) {
-                            repository.insertApiCitation(result, sequence++, citation.url(), citation.snippet());
-                        }
-                    }
-                });
-                if (sample.failure() == null) succeeded++;
+
+                if (strategy.external()) {
+                    transaction.executeWithoutResult(status -> {
+                        lockActiveBrand(batch);
+                        saveSample(batch, channel, input, sample, started, finished, strategy.ruleVersion());
+                    });
+                } else {
+                    saveSample(batch, channel, input, sample, started, finished, strategy.ruleVersion());
+                }
+                observations.add(new Observation(sample, input.facts().size(), question.category()));
             }
-            int failed = questions.size() - succeeded;
-            summary.add(new ApiSummary(channel.name(), channel.layer(), questions.size(), succeeded, failed,
-                    failed == 0 ? "SUCCEEDED" : succeeded == 0 ? "FAILED" : "PARTIAL"));
+            if (!observations.isEmpty()) summary.add(strategy.summarize(channel, observations));
+        }
+        if (summary.isEmpty()) throw KnowledgeService.conflict("这一轮没有到期的采集样本");
+        if (!strategy.external()) {
+            return saveReport(batch, batch.start().plusSeconds(1), strategy, summary);
         }
         return transaction.execute(status -> {
-            if (!repository.lockActiveBrand(enterprise, brand)) throw KnowledgeService.notFound();
+            lockActiveBrand(batch);
             var end = now();
-            repository.finishBatch(enterprise, brand, batch, end);
-            return repository.insertReport(enterprise, brand, actor, batch, start, end, API_RULE_VERSION,
-                    platformSnapshot, write(summary));
+            repository.finishBatch(batch.enterprise(), batch.brand(), batch.id(), end);
+            return saveReport(batch, end, strategy, summary);
         });
     }
 
-    private String currentMode() {
-        if (apiEnabled) return API;
-        return simulationEnabled ? SIMULATED : "DISABLED";
+    private void saveSample(CollectionBatch batch, MonitoringChannelRow channel, QuestionSnapshot input,
+                            CollectionSample sample, LocalDateTime started, LocalDateTime finished, String ruleVersion) {
+        var simulation = sample.simulation();
+        if (simulation != null) {
+            long result = repository.insertSimulatedResult(batch.enterprise(), batch.brand(), batch.id(), batch.start(),
+                    channel, input.question(), write(input.facts()),
+                    write(Map.of("simulated", true, "channelId", channel.id())), sample.answer(), sample.model());
+            long assessment = repository.insertAssessment(result, ruleVersion, simulation.mentioned(), simulation.recommended());
+            for (var fact : input.facts()) {
+                repository.insertSimulatedFactCheck(assessment, fact.id(), simulation.accurate());
+            }
+            if (simulation.cited()) repository.insertSimulatedCitation(result, simulation.valid());
+            return;
+        }
+
+        long task = repository.insertApiTask(batch.enterprise(), batch.brand(), batch.id(), input.question().id(),
+                channel.id(), started, finished, sample.failure(), Math.max(0, Duration.between(started, finished).toMillis()));
+        if (sample.failure() != null) return;
+        long result = repository.insertApiResult(batch.enterprise(), batch.brand(), task, input.question(), write(input.facts()),
+                write(Map.of("simulated", false, "channelId", channel.id())), sample.answer(), sample.model(), finished);
+        int sequence = 1;
+        for (var citation : sample.citations()) {
+            repository.insertApiCitation(result, sequence++, citation.url(), citation.snippet());
+        }
     }
 
-    private boolean enabled(String mode) {
-        return API.equals(mode) ? apiEnabled : SIMULATED.equals(mode) && simulationEnabled;
+    private void lockActiveBrand(CollectionBatch batch) {
+        if (!repository.lockActiveBrand(batch.enterprise(), batch.brand())) throw KnowledgeService.notFound();
     }
 
-    private void ensureMode(String mode) {
-        if (!enabled(mode)) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "当前采集模式未启用");
+    private long saveReport(CollectionBatch batch, LocalDateTime end, CollectionStrategy strategy, List<ChannelSummary> summary) {
+        return repository.insertReport(batch.enterprise(), batch.brand(), batch.actor(), batch.id(), batch.start(), end,
+                strategy.ruleVersion(), batch.platformSnapshot(), write(summary));
     }
 
-    private List<MonitoringChannelRow> availableChannels(String mode) {
-        if (!enabled(mode)) return List.of();
-        return repository.channels().stream()
-                .filter(c -> SIMULATED.equals(mode) || API.equals(c.layer()) && apiClient.supports(c.platformCode()))
-                .toList();
+    private CollectionStrategy currentStrategy() {
+        return strategies.stream().filter(CollectionStrategy::enabled).findFirst()
+                .orElseThrow(MonitoringService::modeUnavailable);
     }
 
-    private List<MonitoringChannelRow> selectChannels(String mode, List<Long> platformIds) {
+    private static ResponseStatusException modeUnavailable() {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "当前采集模式未启用");
+    }
+
+    private List<MonitoringChannelRow> availableChannels(CollectionStrategy strategy) {
+        return repository.channels().stream().filter(strategy::supports).toList();
+    }
+
+    private List<MonitoringChannelRow> selectChannels(CollectionStrategy strategy, List<Long> platformIds) {
         if (platformIds == null || platformIds.isEmpty() || platformIds.stream().anyMatch(id -> id == null || id <= 0)) {
             throw KnowledgeService.badRequest("请选择至少一个可用平台");
         }
         var requested = new HashSet<>(platformIds);
-        var channels = availableChannels(mode).stream().filter(c -> requested.contains(c.platformId())).toList();
+        var channels = availableChannels(strategy).stream().filter(c -> requested.contains(c.platformId())).toList();
         if (channels.stream().map(MonitoringChannelRow::platformId).distinct().count() != requested.size()) {
             throw KnowledgeService.badRequest("所选平台包含不可用渠道");
         }
         return channels;
     }
 
-    private List<MonitoringQuestionRow> limitQuestions(String mode, List<MonitoringQuestionRow> questions, Integer limit) {
-        int max = API.equals(mode) ? MAX_API_QUESTIONS : 100;
-        int effective = limit == null ? (API.equals(mode) ? 1 : questions.size()) : limit;
+    private List<MonitoringQuestionRow> limitQuestions(CollectionStrategy strategy, List<MonitoringQuestionRow> questions, Integer limit) {
+        int max = strategy.maxQuestions();
+        int effective = limit == null ? strategy.defaultQuestionLimit(questions.size()) : limit;
         if (limit != null && (limit < 1 || limit > max)) {
             throw KnowledgeService.badRequest("题量须在 1 至 " + max + " 之间");
         }
         return questions.stream().limit(effective).toList();
     }
 
-    private record ApiQuestion(MonitoringQuestionRow question, String facts) {}
-    private record ApiSummary(String platform, String layer, int samples, int succeeded, int failed, String status) {}
+    private record QuestionSnapshot(MonitoringQuestionRow question, List<MonitoringFactRow> facts) {}
+
+    private record CollectionBatch(long enterprise, long brand, long actor, Long planId, long id,
+                                   LocalDateTime start, String platformSnapshot) {}
 
     private static LocalDateTime now() {
         return LocalDateTime.now(ZoneOffset.UTC);

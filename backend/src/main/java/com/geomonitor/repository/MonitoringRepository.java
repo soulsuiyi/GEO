@@ -131,15 +131,15 @@ public class MonitoringRepository {
                 .params(status, enterpriseId, brandId, id).update();
     }
 
-    public List<DueMonitoringPlanRow> duePlans(boolean simulationEnabled, boolean apiEnabled) {
+    public List<DueMonitoringPlanRow> duePlans(List<String> enabledModes) {
         return db.sql("""
                 SELECT p.id,p.enterprise_id,p.brand_id,p.created_by,p.collection_mode FROM monitor_plan p
                 JOIN brand b ON b.enterprise_id=p.enterprise_id AND b.id=p.brand_id AND b.status='ACTIVE'
                 JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
                 WHERE p.status='ACTIVE' AND p.next_run_at<=UTC_TIMESTAMP(6)
-                  AND ((? AND p.collection_mode='SIMULATED') OR (? AND p.collection_mode='API'))
+                  AND p.collection_mode IN (:modes)
                 ORDER BY p.next_run_at LIMIT 12
-                """).params(simulationEnabled, apiEnabled).query(DueMonitoringPlanRow.class).list();
+                """).param("modes", enabledModes).query(DueMonitoringPlanRow.class).list();
     }
 
     public boolean hasUnfinishedPlanBatch(long enterprise, long brand, long planId) {

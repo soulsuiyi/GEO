@@ -1,27 +1,79 @@
-package com.geomonitor.service;
+package com.geomonitor.service.monitoring.collection;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
-/** 为本地联调生成可重复的模拟回答，并按渠道汇总诊断指标。 */
-final class SimulatedMonitoring {
-    private SimulatedMonitoring() {}
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
 
-    static Sample collect(long questionId, long channelId, String channelName, String fact) {
+import com.geomonitor.repository.projection.MonitoringChannelRow;
+import com.geomonitor.repository.projection.MonitoringFactRow;
+import com.geomonitor.repository.projection.MonitoringQuestionRow;
+import com.geomonitor.service.monitoring.collection.CollectionSample.SimulationAssessment;
+
+import static com.geomonitor.common.constants.MonitoringConstants.SIMULATED_MODE;
+import static com.geomonitor.common.constants.MonitoringConstants.SIMULATION_RULE_VERSION;
+
+/** 为本地联调生成可重复的模拟回答，并按渠道汇总诊断指标。 */
+@Component
+@Profile("mysql")
+@Order(10)
+final class SimulatedCollectionStrategy implements CollectionStrategy {
+    private final boolean enabled;
+
+    SimulatedCollectionStrategy(@Value("${GEO_SIMULATION_ENABLED:false}") boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    @Override
+    public String mode() { return SIMULATED_MODE; }
+
+    @Override
+    public boolean enabled() { return enabled; }
+
+    @Override
+    public String ruleVersion() { return SIMULATION_RULE_VERSION; }
+
+    @Override
+    public boolean external() { return false; }
+
+    @Override
+    public boolean supports(MonitoringChannelRow channel) { return true; }
+
+    @Override
+    public int maxQuestions() { return 100; }
+
+    @Override
+    public int defaultQuestionLimit(int available) { return available; }
+
+    @Override
+    public CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question, List<MonitoringFactRow> facts) {
+        String fact = facts.isEmpty() ? null : facts.get(0).factContent();
         // 同一问题和渠道生成可重复的模拟样本，便于比对联调结果。
-        int seed = Math.floorMod(questionId*17+channelId*3, 10);
+        int seed = Math.floorMod(question.id()*17+channel.id()*3, 10);
         boolean mentioned = seed < 8;
         boolean recommended = seed < 5;
         boolean cited = seed%3 != 0;
         boolean valid = cited && seed < 8;
-        String answer="【模拟】"+channelName+"答复。"+(mentioned?"样本提及目标品牌。":"样本未提及目标品牌。")
+        String answer="【模拟】"+channel.name()+"答复。"+(mentioned?"样本提及目标品牌。":"样本未提及目标品牌。")
                 +(recommended?"样本推荐目标品牌。":"样本未推荐目标品牌。")
                 +(fact == null?"": "证据样例："+fact.substring(0,
                     Math.min(fact.length(), 240)));
-        return new Sample(answer, mentioned, recommended, seed < 8, cited, valid);
+        return new CollectionSample(answer, SIMULATION_RULE_VERSION, List.of(), null,
+                new SimulationAssessment(mentioned, recommended, seed < 8, cited, valid));
     }
 
-    record Sample(String answer, boolean mentioned, boolean recommended, boolean accurate, boolean cited, boolean valid) {}
+    @Override
+    public ChannelSummary summarize(MonitoringChannelRow channel, List<Observation> observations) {
+        var tally = new Tally();
+        for (var item : observations) {
+            tally.record(item.sample().simulation(), item.factCount(), item.category());
+        }
+        return tally.summary(channel.name(), channel.layer());
+    }
 
     private static Double rate(int hits, int count) {
         // 分母为零时交由报告显示「无样本」，与存在样本但命中率为 0% 区分。
@@ -41,7 +93,7 @@ final class SimulatedMonitoring {
     static final class Tally {
         int samples, mentions, recommendations, facts, correct, citations, valid;
         final Set<String> scenarios = new HashSet<>();
-        void record(Sample sample, int standards, String category) {
+        void record(SimulationAssessment sample, int standards, String category) {
             samples++;
             if (sample.mentioned()) mentions++;
             if (sample.recommended()) recommendations++;
@@ -51,10 +103,6 @@ final class SimulatedMonitoring {
             if (sample.valid()) valid++;
             scenarios.add(category);
         }
-        boolean hasSamples() {
-            return samples > 0;
-        }
-
         Summary summary(String platform, String layer) {
             Double mention = rate(mentions, samples);
             Double recommendation = rate(recommendations, samples);
@@ -69,5 +117,5 @@ final class SimulatedMonitoring {
         }
     }
     record Summary(String platform, String layer, int samples, Double mentioned, Double recommended, Double accuracy,
-                          Double citationValidity, Integer score, String grade) {}
+                          Double citationValidity, Integer score, String grade) implements ChannelSummary {}
 }
