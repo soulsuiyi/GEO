@@ -79,6 +79,7 @@ public class QuestionService {
         brandAccess.lockWritableBrand(actor,brandId);
         requireQuestion(actor,brandId,id);
         input = validateQuestion(input);
+        // 修改题目会清除原确认信息并转回草稿，重新确认后才纳入采集。
         repository.update(actor.enterpriseId(), brandId, id, input.category(), input.userPerspective(), input.intentType(), input.questionText(), input.standardAnswer(), input.priority());
         replaceFacts(actor,brandId,id,input.factIds());
         audit(actor,brandId,id,"UPDATE");
@@ -108,6 +109,7 @@ public class QuestionService {
                 || new HashSet<>(facts).size()!=facts.size()) {
             throw KnowledgeService.badRequest("事实关联无效");
         }
+        // 全量校验关联归属后再替换，确保每条事实都存在于当前企业和品牌。
         if (!facts.isEmpty()) {
             long match=repository.countFacts(actor.enterpriseId(), brandId, facts);
             if (match!=facts.size()) {

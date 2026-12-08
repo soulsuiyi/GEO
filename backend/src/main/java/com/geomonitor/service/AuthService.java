@@ -56,6 +56,7 @@ public class AuthService {
         if (password == null || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw unauthorized();
         }
+        // 未找到账号时仍执行密码校验，减少通过响应时间推断账号是否存在的机会。
         UserAccount user = repository.findAccount(login).orElse(null);
         boolean matches = passwords.matches(password, user == null ? absentUserHash : user.passwordHash());
         if (!matches || user == null || !RecordStatus.ACTIVE.name().equals(user.status())) {
@@ -74,6 +75,7 @@ public class AuthService {
         if (refreshToken == null || refreshToken.length() != 43) {
             throw unauthorized();
         }
+        // 在同一事务内锁定并轮换会话，防止并发刷新重复使用同一令牌。
         AuthSession session = repository.lockSessionByRefreshToken(hash(refreshToken), Timestamp.from(clock.instant())).orElseThrow(AuthService::unauthorized);
         checkScope(session.userId(), session.enterpriseId());
         revoke(session.id());
@@ -83,6 +85,7 @@ public class AuthService {
     @Transactional
     public AuthTokens switchEnterprise(Jwt jwt, long targetEnterpriseId) {
         Viewer viewer = current(jwt);
+        // 验证目标企业的成员资格后再轮换会话，旧企业会话随即失效。
         checkScope(viewer.userId(), targetEnterpriseId);
         revoke(viewer.sessionId());
         return issue(viewer.userId(), targetEnterpriseId);
@@ -105,6 +108,7 @@ public class AuthService {
         } catch (NumberFormatException e) {
             throw unauthorized();
         }
+        // JWT 只提供用户和会话标识；企业归属、角色和账号状态以数据库为准。
         AuthSession session = repository.findSession(sessionId, userId, Timestamp.from(clock.instant())).orElseThrow(AuthService::unauthorized);
         String role = checkScope(userId, session.enterpriseId());
         return new Viewer(userId, session.enterpriseId(), role, session.id());
@@ -124,6 +128,7 @@ public class AuthService {
     private AuthTokens issue(long userId, Long enterpriseId) {
         String refreshToken = randomToken();
         Instant now = clock.instant();
+        // 数据库只保存刷新令牌的哈希，原始令牌随登录或刷新响应交给客户端。
         long sessionId = repository.insertSession(userId, enterpriseId, hash(refreshToken), Timestamp.from(now.plus(7, ChronoUnit.DAYS)));
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer("geo-monitor").subject(Long.toString(userId))
                 .id(Long.toString(sessionId)).issuedAt(now).expiresAt(now.plus(2, ChronoUnit.HOURS)).build();

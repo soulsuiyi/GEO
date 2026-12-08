@@ -56,6 +56,7 @@ public class TenantService {
         } catch (DuplicateKeyException e) {
             throw conflict("企业编码已存在");
         }
+        // 企业、初始账号和管理员关系同事务创建，避免开通后无人可管理。
         long admin = createUser(input.loginName(), input.password(), PlatformRole.NONE.name());
         insertMembership(id, admin, EnterpriseRole.ENTERPRISE_ADMIN.name());
         audit(actor, id, null, "CREATE", "ENTERPRISE", id);
@@ -118,6 +119,7 @@ public class TenantService {
         }
         long enterprise = actor.enterpriseId();
         lockEnterprise(actor);
+        // 锁定企业后检查其他管理员，避免并发停用或降权导致管理员清零。
         String previous = repository.memberRole(enterprise, id).orElseThrow(TenantService::notFound);
         if (EnterpriseRole.ENTERPRISE_ADMIN.name().equals(previous) && (!role.equals(previous) || !RecordStatus.ACTIVE.name().equals(status))) {
             long others = repository.countOtherAdmins(enterprise, id);

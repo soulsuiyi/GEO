@@ -7,6 +7,7 @@ final class SimulatedMonitoring {
     private SimulatedMonitoring() {}
 
     static Sample collect(long questionId, long channelId, String channelName, String fact) {
+        // 同一问题和渠道生成可重复的模拟样本，便于比对联调结果。
         int seed = Math.floorMod(questionId*17+channelId*3, 10);
         boolean mentioned = seed < 8;
         boolean recommended = seed < 5;
@@ -22,6 +23,7 @@ final class SimulatedMonitoring {
     record Sample(String answer, boolean mentioned, boolean recommended, boolean accurate, boolean cited, boolean valid) {}
 
     private static Double rate(int hits, int count) {
+        // 分母为零时交由报告显示「无样本」，与存在样本但命中率为 0% 区分。
         return count == 0 ? null : Math.round(hits*10000.0/count)/100.0;
     }
 
@@ -56,7 +58,7 @@ final class SimulatedMonitoring {
             Double recommendation = rate(recommendations, samples);
             Double accuracy = rate(correct, facts);
             Double validity = rate(valid, citations);
-            // Simulation uses equal subweights inside each diagnosed dimension. No score without both evidence denominators.
+            // 各诊断维度内的子项等权；缺少事实或引用的统计分母时，不计算总分。
             Integer score = accuracy == null || validity == null ? null : (int)Math.round(
                     .2*(mention+(valid > 0 ? 100 : 0))/2+.4*(recommendation+accuracy)/2
                     +.4*(validity+25*scenarios.size())/2);

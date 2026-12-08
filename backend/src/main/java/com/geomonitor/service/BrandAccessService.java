@@ -19,6 +19,7 @@ public class BrandAccessService {
         this.brandRepository = brandRepository;
     }
 
+    /** 按当前会话的企业查找品牌；品牌不在该企业时统一返回 404。 */
     void requireBrand(Viewer actor, long id) {
         if (actor.enterpriseId()==null) {
             throw AuthService.forbidden();
@@ -26,6 +27,7 @@ public class BrandAccessService {
         brandRepository.brand(actor.enterpriseId(), id).orElseThrow(BrandAccessService::notFound);
     }
 
+    /** 在调用方事务内锁定启用品牌，并复核成员角色及账号状态。 */
     void lockWritableBrand(Viewer actor, long id) {
         requireBrand(actor,id);
         brandRepository.lockBrand(actor.enterpriseId(), id).orElseThrow(BrandAccessService::notFound);

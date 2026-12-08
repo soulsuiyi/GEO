@@ -69,6 +69,7 @@ public class KnowledgeService {
         brandAccess.requireEditor(actor);
         brandAccess.lockWritableBrand(actor, brandId);
         fact(actor, brandId, factId, true);
+        // 同一事实只允许一个草稿或待审核版本，已有生效版本可以继续供业务使用。
         KnowledgeRevision latest = repository.latestRevision(factId);
         if (KnowledgeRevisionStatus.DRAFT.name().equals(latest.status()) || KnowledgeRevisionStatus.PENDING.name().equals(latest.status())) {
             throw conflict("当前事实已有草稿或待审核版本");
@@ -87,6 +88,7 @@ public class KnowledgeService {
             input = validateFact(input);
             repository.updateDraft(factId, revisionId, input.factContent(), input.evidenceUrl(), input.effectiveAt(), input.expiresAt());
         }
+        // 用带草稿状态条件的更新完成送审，只有实际发生状态迁移才记审计。
         if (repository.submit(factId, revisionId)!=1) {
             throw conflict("只有草稿版本可以送审");
         }
@@ -111,6 +113,7 @@ public class KnowledgeService {
             throw conflict("仅待审核版本可以审批");
         }
         repository.insertReview(revisionId, actor.userId(), input.decision(), reason);
+        // 通过后更新品牌事实的版本指针；实际使用时仍按生效和失效时间筛选。
         if (KnowledgeRevisionStatus.APPROVED.name().equals(input.decision())) {
             repository.activateRevision(actor.enterpriseId(), brandId, factId, revisionId);
         }

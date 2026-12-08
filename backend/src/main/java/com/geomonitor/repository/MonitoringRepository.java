@@ -175,6 +175,7 @@ public class MonitoringRepository {
         return report.getKey().longValue();
     }
 
+    /** 诊断沿用知识库资料总览的版本选择口径，按企业、品牌和题目获取事实。 */
     public List<MonitoringFactRow> activeFacts(long enterprise, long brand, long questionId) {
         return db.sql("""
                 SELECT r.id,r.fact_content FROM question_fact f JOIN brand_knowledge k

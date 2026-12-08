@@ -133,6 +133,7 @@ public class MonitoringService {
             if (!"READY".equals(source.status())) {
                 throw KnowledgeService.conflict("报告尚未完成");
             }
+            // 由诊断报告建计划时沿用原题集和渠道，仅保留当前仍启用的部分。
             var sourceQuestions = repository.batchQuestionIds(actor.enterpriseId(), brandId, source.batchId());
             var sourceChannels = repository.batchChannelIds(actor.enterpriseId(), brandId, source.batchId());
             questionIds = questionIds.stream().filter(sourceQuestions::contains).toList();
@@ -183,6 +184,7 @@ public class MonitoringService {
             if (scheduled) return 0;
             throw KnowledgeService.conflict("请先启用计划");
         }
+        // 取得计划行锁后再次检查到期时间，避免多个调度实例重复运行同一轮。
         if (scheduled && plan.nextRunAt().isAfter(now())) return 0;
         var questionIds = read(plan.questionIds());
         var channelIds = read(plan.channelIds());
@@ -206,6 +208,7 @@ public class MonitoringService {
         for (MonitoringChannelRow channel : channels) {
             Tally tally = new Tally();
             for (MonitoringQuestionRow question : questions) {
+                // 持续计划的真实端渠道对普通题采用 7 天采样间隔；单次诊断不受此限制。
                 if (planId != null && "REAL".equals(channel.layer()) && QuestionPriority.GENERAL.name().equals(question.priority())
                         && repository.sampledRecently(enterprise, brand, planId, question.id(), channel.id())) continue;
                 sample(enterprise, brand, batch, time, channel, question, tally);
@@ -221,6 +224,7 @@ public class MonitoringService {
         List<MonitoringFactRow> standards = repository.activeFacts(enterprise, brand, question.id());
         String firstFact = standards.isEmpty() ? null : standards.get(0).factContent();
         var sample = SimulatedMonitoring.collect(question.id(), channel.id(), channel.name(), firstFact);
+        // 保存本轮的题目、标准答案、事实版本和采集配置，便于内容变更后回查报告依据。
         long result = repository.insertSimulatedResult(enterprise, brand, batch, time, channel, question,
                 write(standards), write(Map.of("simulated", true, "channelId", channel.id())),
                 sample.answer(), SIMULATION_RULE_VERSION);

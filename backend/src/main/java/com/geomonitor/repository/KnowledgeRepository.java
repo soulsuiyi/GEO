@@ -22,6 +22,7 @@ public class KnowledgeRepository {
         this.db = db;
     }
 
+    /** 事实管理列表展示最新版本，便于继续编辑草稿或处理待审核版本。 */
     public List<KnowledgeFactRow> list(long enterpriseId, long brandId) {
         return db.sql("""
                 SELECT k.id, k.active_revision_id, r.id AS revision_id, r.revision_no, r.fact_content,
@@ -34,6 +35,7 @@ public class KnowledgeRepository {
                 """).params(enterpriseId, brandId).query(KnowledgeFactRow.class).list();
     }
 
+    /** 取已到生效时间的最新审核通过版本，再排除过期记录；过期后不回退旧版本。 */
     public List<KnowledgeFactRow> overview(long enterpriseId, long brandId) {
         return db.sql("""
                 SELECT k.id, k.active_revision_id, r.id AS revision_id, r.revision_no, r.fact_content,
