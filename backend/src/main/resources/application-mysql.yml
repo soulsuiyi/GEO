@@ -11,3 +11,10 @@ spring:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
+
+geo:
+  redis-streams:
+    enabled: ${GEO_REDIS_STREAMS_ENABLED:false}
+    url: ${GEO_REDIS_URL:redis://127.0.0.1:6379}
+    key: ${GEO_REDIS_STREAM_KEY:geo:monitoring:due-plans}
+    reclaim-idle-ms: ${GEO_REDIS_RECLAIM_IDLE_MS:120000}

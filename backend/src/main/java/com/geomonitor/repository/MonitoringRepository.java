@@ -136,13 +136,22 @@ public class MonitoringRepository {
 
     public List<DueMonitoringPlanRow> duePlans(List<String> enabledModes) {
         return db.sql("""
-                SELECT p.id,p.enterprise_id,p.brand_id,p.created_by,p.collection_mode FROM monitor_plan p
+                SELECT p.id,p.enterprise_id,p.brand_id,p.created_by,p.collection_mode,p.next_run_at FROM monitor_plan p
                 JOIN brand b ON b.enterprise_id=p.enterprise_id AND b.id=p.brand_id AND b.status='ACTIVE'
                 JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
                 WHERE p.status='ACTIVE' AND p.next_run_at<=UTC_TIMESTAMP(6)
                   AND p.collection_mode IN (:modes)
                 ORDER BY p.next_run_at LIMIT 12
                 """).param("modes", enabledModes).query(DueMonitoringPlanRow.class).list();
+    }
+
+    /** 从数据库读取消息所指向的当前轮次和创建人。 */
+    public Optional<DueMonitoringPlanRow> queuedPlan(long enterprise, long brand, long id, LocalDateTime dueAt) {
+        return db.sql("""
+                SELECT id,enterprise_id,brand_id,created_by,collection_mode,next_run_at
+                FROM monitor_plan
+                WHERE enterprise_id=? AND brand_id=? AND id=? AND next_run_at=? AND next_run_at<=UTC_TIMESTAMP(6)
+                """).params(enterprise, brand, id, dueAt).query(DueMonitoringPlanRow.class).optional();
     }
 
     /** 在计划锁内检查最近三分钟是否有无报告批次，防止重复启动同一计划。 */

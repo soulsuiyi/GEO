@@ -55,11 +55,23 @@ mvn spring-boot:run
 
 本工作区初始化时生成的密码保存在 Git 忽略的根目录 `.env.mysql.local`。如使用该文件，可在仓库根目录通过 `$env:GEO_DB_PASSWORD = (Get-Content -LiteralPath .env.mysql.local -Raw).Trim() -replace '^GEO_DB_PASSWORD=', ''` 载入密码，再启动后端。
 
-默认连接 `127.0.0.1:3306/geo_monitor_dev`，要求 TLS。需要连接其他开发实例时，通过 `GEO_DB_URL` 覆盖连接地址。Redis 留待队列联调时接入。
+默认连接 `127.0.0.1:3306/geo_monitor_dev`，要求 TLS。需要连接其他开发实例时，通过 `GEO_DB_URL` 覆盖连接地址。
+
+### IDEA 启用 Redis Streams
+
+在 `GeomonitorApplication` 的运行配置里保留 MySQL 环境变量，再添加以下环境变量：
+
+| 变量 | 本地值 | 用途 |
+| --- | --- | --- |
+| `GEO_REDIS_STREAMS_ENABLED` | `true` | 将到期监测计划交给 Redis Streams 消费组执行。省略时继续使用 MySQL 定时执行。 |
+| `GEO_REDIS_URL` | `redis://127.0.0.1:6379` | Redis 地址。启用认证时通过本机环境变量传入实际连接地址。 |
+| `GEO_REDIS_STREAM_KEY` | `geo:monitoring:due-plans` | 默认队列键。多个环境共用 Redis 时各用独立的键。 |
+
+MySQL 保存计划状态和下次执行时间，消费时按企业、品牌和本轮到期时间复核。消费成功后确认并删除消息，超时未确认的消息可由其他消费者在默认 120 秒后重新领取。连通性恢复后，调度器继续从 MySQL 派发仍到期的计划。单次诊断、手动执行计划和设备领取保持原有入口。
 
 ### Compose 本地模拟环境
 
-Compose 启动 MySQL 8.4.11、Redis 7.4.12、Spring Boot 和 Nginx 前端。默认入口为 `http://127.0.0.1:8088`。MySQL 和 Redis 使用独立数据卷，仅容器网络可访问。应用默认启用模拟采集，Redis 先提供基础设施并开启 AOF，采集任务仍由 MySQL 轮询。
+Compose 启动 MySQL 8.4.11、Redis 7.4.12、Spring Boot 和 Nginx 前端。默认入口为 `http://127.0.0.1:8088`。MySQL 和 Redis 使用独立数据卷，仅容器网络可访问。应用启用模拟采集和到期计划的 Redis Streams 消费，Redis 启用 AOF。
 
 在安装 Docker 后，复制 `compose.env.example` 到 Git 忽略的 `.env.compose.local`，补齐本地数据库和管理员凭据。JWT 密钥填写至少 32 字节随机数据的 Base64 值。可在 PowerShell 执行 `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` 生成。首次管理员密码至少 12 字符。
 

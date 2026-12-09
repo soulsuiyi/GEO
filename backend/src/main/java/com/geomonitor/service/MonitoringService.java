@@ -235,7 +235,7 @@ public class MonitoringService {
         LongSupplier execution = transaction.execute(status -> {
             brandAccess.requireEditor(actor);
             brandAccess.lockWritableBrand(actor, brandId);
-            var run = preparePlan(actor.enterpriseId(), brandId, id, actor.userId(), false);
+            var run = preparePlan(actor.enterpriseId(), brandId, id, actor.userId(), null);
             // 审计记录手动启动已受理。各采集样本的成功或失败仍由任务与报告记录。
             auditPlan(actor, brandId, id, "RUN");
             return run;
@@ -254,21 +254,28 @@ public class MonitoringService {
 
     public void runDue(DueMonitoringPlanRow due) {
         LongSupplier execution = transaction.execute(status -> repository.lockActiveBrand(due.enterpriseId(), due.brandId())
-                ? preparePlan(due.enterpriseId(), due.brandId(), due.id(), due.createdBy(), true) : () -> 0L);
+                ? preparePlan(due.enterpriseId(), due.brandId(), due.id(), due.createdBy(), due.nextRunAt()) : () -> 0L);
         execution.getAsLong();
     }
 
-    private LongSupplier preparePlan(long enterprise, long brand, long id, long actor, boolean scheduled) {
+    public void runQueuedPlan(long enterprise, long brand, long id, LocalDateTime dueAt) {
+        repository.queuedPlan(enterprise, brand, id, dueAt).ifPresent(this::runDue);
+    }
+
+    private LongSupplier preparePlan(long enterprise, long brand, long id, long actor, LocalDateTime dueAt) {
+        boolean scheduled = dueAt != null;
         StoredMonitoringPlanRow plan = repository.plan(enterprise, brand, id).orElseThrow(KnowledgeService::notFound);
-        CollectionStrategy strategy = strategies.stream()
-                .filter(candidate -> candidate.mode().equals(plan.collectionMode()) && candidate.enabled())
-                .findFirst().orElseThrow(MonitoringService::modeUnavailable);
         if (!MonitoringPlanStatus.ACTIVE.name().equals(plan.status())) {
             if (scheduled) return () -> 0L;
             throw KnowledgeService.conflict("请先启用计划");
         }
         // 取得计划行锁后复核到期时间，防止多个调度实例执行同一轮。
-        if (scheduled && plan.nextRunAt().isAfter(now())) return () -> 0L;
+        if (scheduled && (!dueAt.equals(plan.nextRunAt()) || plan.nextRunAt().isAfter(now()))) return () -> 0L;
+        var matchingStrategy = strategies.stream()
+                .filter(candidate -> candidate.mode().equals(plan.collectionMode()) && candidate.enabled())
+                .findFirst();
+        if (scheduled && matchingStrategy.isEmpty()) return () -> 0L;
+        CollectionStrategy strategy = matchingStrategy.orElseThrow(MonitoringService::modeUnavailable);
         if (strategy.external() && repository.hasUnfinishedPlanBatch(enterprise, brand, id)) {
             if (scheduled) return () -> 0L;
             throw KnowledgeService.conflict("该计划已有采集批次在运行");
