@@ -12,6 +12,7 @@ const adapters = ref([])
 const activeId = ref(null)
 const platformForm = ref(null)
 const channelForm = ref(null)
+const keyForm = ref(null)
 const busy = ref(false)
 const error = ref('')
 const active = computed(() => platforms.value.find(platform => platform.id === activeId.value))
@@ -33,6 +34,7 @@ async function run(action) {
       403: '当前账号无权管理平台和渠道。',
       404: '平台或渠道不存在。',
       409: '编码已存在，或渠道已启用。修改实现前请先停用渠道。',
+      503: '请先在后端配置渠道密钥加密主密钥。',
     })[failure.response?.status] ?? '暂时无法读取或保存配置。'
   } finally {
     busy.value = false
@@ -48,18 +50,45 @@ function choose(id) {
   activeId.value = id
   channelForm.value = null
   platformForm.value = null
+  keyForm.value = null
 }
 
 function editPlatform(item) {
   channelForm.value = null
+  keyForm.value = null
   platformForm.value = item ? { ...item, status: item.enabled ? 'ACTIVE' : 'DISABLED' }
     : { code: '', name: '', displayOrder: 0, status: 'DISABLED' }
 }
 
 function editChannel(item) {
   platformForm.value = null
+  keyForm.value = null
   channelForm.value = item ? { ...item, adapterCode: item.adapterCode ?? '', status: item.enabled ? 'ACTIVE' : 'DISABLED' }
     : { code: '', adapterCode: '', displayOrder: 0, status: 'DISABLED' }
+}
+
+function editKey(channel) {
+  run(async () => {
+    const path = base + '/platforms/' + activeId.value + '/channels/' + channel.id + '/api-key'
+    const { data } = await request.get(path, props.config)
+    platformForm.value = null
+    channelForm.value = null
+    keyForm.value = { channel, path, status: data.status, value: '', confirmClear: false }
+  })
+}
+
+function updateKey(clear = false) {
+  const entry = keyForm.value
+  run(async () => {
+    try {
+      if (clear) await request.delete(entry.path, props.config)
+      else await request.put(entry.path, { key: entry.value }, props.config)
+      entry.status = clear ? 'CLEARED' : 'CONFIGURED'
+      entry.confirmClear = false
+    } finally {
+      entry.value = ''
+    }
+  })
 }
 
 function savePlatform() {
@@ -105,7 +134,7 @@ onMounted(() => run(async () => {
         <tr v-for="platform in platforms" :key="platform.id">
           <td>{{ platform.name }}</td><td>{{ platform.code }}</td><td>{{ platform.displayOrder }}</td>
           <td><ElTag :type="platform.enabled ? 'success' : 'info'">{{ platform.enabled ? '启用' : '停用' }}</ElTag></td>
-          <td><ElButton link :type="platform.id === activeId ? 'primary' : 'info'" @click="choose(platform.id)">渠道</ElButton>
+          <td><ElButton link :type="platform.id === activeId ? 'primary' : 'info'" :disabled="busy" @click="choose(platform.id)">渠道</ElButton>
             <ElButton link :disabled="busy" @click="editPlatform(platform)">编辑</ElButton></td>
         </tr>
       </tbody>
@@ -137,12 +166,35 @@ onMounted(() => run(async () => {
             <td>{{ channel.adapterCode && channel.deviceType ? '已授权设备会话' : channel.code === 'API' ? '供应商凭据' : '—' }}</td>
             <td>{{ channel.displayOrder }}</td>
             <td><ElTag :type="channel.enabled ? 'success' : 'info'">{{ channel.enabled ? '启用' : '停用' }}</ElTag></td>
-            <td><ElButton link :disabled="busy" @click="editChannel(channel)">编辑</ElButton></td>
+            <td>
+              <ElButton link :disabled="busy" @click="editChannel(channel)">编辑</ElButton>
+              <ElButton v-if="channel.sourceLayer === 'API' && channel.adapterCode" link type="primary" :disabled="busy"
+                @click="editKey(channel)">API Key</ElButton>
+            </td>
           </tr>
           <tr v-if="!active.channels.length"><td class="empty" colspan="6">暂无配置的渠道</td></tr>
         </tbody>
       </table>
     </div>
+    <form v-if="keyForm" class="editor" @submit.prevent="updateKey()">
+      <label>{{ adapterName(keyForm.channel.adapterCode) }} 的 API Key<input v-model="keyForm.value" type="password" autocomplete="new-password"
+        required maxlength="1024" placeholder="输入新的 API Key"></label>
+      <div>
+        <p role="status">{{ {
+          CONFIGURED: '渠道已配置密钥',
+          CLEARED: '密钥已清除，环境变量回退已关闭',
+          ENVIRONMENT_FALLBACK: '渠道未保存密钥，沿用服务端环境配置',
+        }[keyForm.status] }}</p>
+      </div>
+      <div class="actions">
+        <ElButton type="primary" native-type="submit" :loading="busy">保存密钥</ElButton>
+        <ElButton v-if="keyForm.status !== 'CLEARED' && !keyForm.confirmClear" :disabled="busy"
+          @click="keyForm.confirmClear = true">清除密钥</ElButton>
+        <ElButton v-if="keyForm.confirmClear" type="danger" :disabled="busy"
+          @click="updateKey(true)">确认清除并停止回退</ElButton>
+        <ElButton :disabled="busy" @click="keyForm = null">关闭</ElButton>
+      </div>
+    </form>
     <form v-if="channelForm" class="editor" @submit.prevent="saveChannel">
       <label>渠道类型<WorkspaceSelect v-model="channelForm.code" aria-label="渠道类型" required
         :disabled="!!channelForm.id" @change="channelForm.adapterCode = ''">

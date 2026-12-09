@@ -122,7 +122,7 @@ public class PlatformConfigService {
         return id;
     }
 
-    private static void requirePlatformAdmin(Viewer actor) {
+    static void requirePlatformAdmin(Viewer actor) {
         if (actor.enterpriseId() != null || !PlatformRole.PLATFORM_ADMIN.name().equals(actor.role())) {
             throw AuthService.forbidden();
         }

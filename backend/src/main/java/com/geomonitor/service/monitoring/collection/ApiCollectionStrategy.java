@@ -19,6 +19,7 @@ import com.geomonitor.repository.projection.MonitoringChannelRow;
 import com.geomonitor.repository.projection.MonitoringFactRow;
 import com.geomonitor.repository.projection.MonitoringQuestionRow;
 import com.geomonitor.service.monitoring.provider.PlatformClient;
+import com.geomonitor.service.ChannelApiKeyService;
 
 import static com.geomonitor.common.constants.MonitoringConstants.API_MODE;
 import static com.geomonitor.common.constants.MonitoringConstants.API_RULE_VERSION;
@@ -33,13 +34,15 @@ final class ApiCollectionStrategy implements CollectionStrategy {
     private static final Set<String> RETRYABLE = Set.of("API_TIMEOUT", "API_NETWORK_ERROR", "API_HTTP_408",
             "API_HTTP_429", "API_HTTP_500", "API_HTTP_502", "API_HTTP_503", "API_HTTP_504");
     private final Map<String, PlatformClient> clients;
+    private final ChannelApiKeyService keys;
     private final boolean enabled;
     private final int retries;
 
-    ApiCollectionStrategy(List<PlatformClient> clients, @Value("${GEO_REAL_API_ENABLED:false}") boolean enabled,
+    ApiCollectionStrategy(List<PlatformClient> clients, ChannelApiKeyService keys, @Value("${GEO_REAL_API_ENABLED:false}") boolean enabled,
                           @Value("${GEO_API_RETRIES:1}") int retries) {
         // 实现编码是唯一的路由键，重复注册会在启动时暴露配置错误。
         this.clients = clients.stream().collect(Collectors.toUnmodifiableMap(PlatformClient::adapterCode, Function.identity()));
+        this.keys = keys;
         this.enabled = enabled;
         this.retries = Math.max(0, Math.min(3, retries));
     }
@@ -84,7 +87,14 @@ final class ApiCollectionStrategy implements CollectionStrategy {
                 return new CollectionSample(null, null, List.of(), stopped, null, attempts);
             }
             var started = LocalDateTime.now(ZoneOffset.UTC);
-            var response = client.collect(question.questionText());
+            PlatformClient.Response response;
+            try {
+                String key = keys.resolve(channel.id(), channel.adapterCode());
+                response = "".equals(key) ? PlatformClient.Response.failed("API_KEY_MISSING")
+                        : client.collect(question.questionText(), key);
+            } catch (IllegalStateException unavailable) {
+                response = PlatformClient.Response.failed("API_CONFIGURATION_INVALID");
+            }
             attempts.add(new CollectionSample.Attempt(started, LocalDateTime.now(ZoneOffset.UTC), response.failure()));
             if (response.failure() == null || !RETRYABLE.contains(response.failure()) || retry >= retries
                     || (response.retryAfterSeconds() != null && response.retryAfterSeconds() > 3)) {

@@ -46,10 +46,11 @@ final class ChatCompletionsTransport {
      * @param defaultEndpoint 适配器提供的默认端点
      * @param defaultModel 适配器提供的默认模型名
      * @param question 发送给模型的题目正文
+     * @param channelKey 渠道配置密钥，未存配置时为空引用
      * @return 回答及供应商返回的引用，或标准化的失败编码
      */
-    Response collect(String prefix, String defaultEndpoint, String defaultModel, String question) {
-        String key = environment.getProperty(prefix + "_API_KEY", "").strip();
+    Response collect(String prefix, String defaultEndpoint, String defaultModel, String question, String channelKey) {
+        String key = channelKey == null ? environment.getProperty(prefix + "_API_KEY", "").strip() : channelKey;
         if (key.isEmpty()) return Response.failed("API_KEY_MISSING");
         String endpoint = environment.getProperty(prefix + "_API_ENDPOINT", defaultEndpoint);
         String model = environment.getProperty(prefix + "_MODEL", defaultModel);

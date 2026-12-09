@@ -37,6 +37,11 @@ public class PlatformConfigRepository {
                 .query(ConfiguredChannel.class).optional();
     }
 
+    public Optional<ConfiguredChannel> channel(long platformId, long id) {
+        return db.sql(CHANNEL + " WHERE platform_id=? AND id=?").params(platformId,id)
+                .query(ConfiguredChannel.class).optional();
+    }
+
     public long createPlatform(String code, String name, boolean enabled, int order) {
         var key = new GeneratedKeyHolder();
         db.sql("INSERT INTO platform(code,name,enabled,display_order) VALUES (?,?,?,?)")

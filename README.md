@@ -57,6 +57,12 @@ mvn spring-boot:run
 
 默认连接 `127.0.0.1:3306/geo_monitor_dev`，要求 TLS。需要连接其他开发实例时，通过 `GEO_DB_URL` 覆盖连接地址。
 
+### 渠道 API Key
+
+在 IDEA 后端运行配置增加 `GEO_CHANNEL_KEY_MASTER`，值为独立生成的 32 个随机字节的 Base64 字符串。重启后端并用平台管理员账号进入「平台与渠道配置」，在已绑定实现的 API 渠道点击「API Key」，可录入、替换或清除密钥。
+
+密钥按渠道加密存储，页面只显示配置状态。未保存渠道密钥时仍可读取供应商环境变量。主动清除后会停止环境变量回退，重新保存密钥即可恢复使用。更换渠道实现后，需要为新实现配置密钥。保留加密主密钥以恢复已有密文，多实例使用相同的值。API 执行仍通过 `GEO_REAL_API_ENABLED` 开启。
+
 ### IDEA 启用 Redis Streams
 
 在 `GeomonitorApplication` 的运行配置里保留 MySQL 环境变量，再添加以下环境变量：

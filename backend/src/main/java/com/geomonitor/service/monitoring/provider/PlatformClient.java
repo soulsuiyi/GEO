@@ -13,6 +13,11 @@ public interface PlatformClient {
     /** 适配器只接收问题正文，并把供应商响应转换为统一结果。 */
     Response collect(String question);
 
+    /** 可覆盖渠道密钥，null 时沿用提供者的环境配置。 */
+    default Response collect(String question, String channelKey) {
+        return channelKey == null ? collect(question) : Response.failed("API_CONFIGURATION_INVALID");
+    }
+
     /**
      * 供应商返回的引用。
      *
@@ -34,7 +39,7 @@ public interface PlatformClient {
         public Response(String answer, String model, List<Citation> citations, String failure) {
             this(answer, model, citations, failure, null);
         }
-        static Response failed(String failure) {
+        public static Response failed(String failure) {
             return new Response(null, null, List.of(), failure);
         }
     }

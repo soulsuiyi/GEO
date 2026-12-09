@@ -8,11 +8,13 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import com.geomonitor.dto.ChannelConfigRequest;
+import com.geomonitor.dto.ChannelApiKeyRequest;
 import com.geomonitor.dto.CollectionAdapterOption;
 import com.geomonitor.dto.PlatformConfigRequest;
 import com.geomonitor.dto.PlatformConfigResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.PlatformConfigService;
+import com.geomonitor.service.ChannelApiKeyService;
 
 @RestController
 @Profile("mysql")
@@ -20,10 +22,31 @@ import com.geomonitor.service.PlatformConfigService;
 public class PlatformConfigController {
     private final AuthService auth;
     private final PlatformConfigService configurations;
+    private final ChannelApiKeyService apiKeys;
 
-    public PlatformConfigController(AuthService auth, PlatformConfigService configurations) {
+    public PlatformConfigController(AuthService auth, PlatformConfigService configurations, ChannelApiKeyService apiKeys) {
         this.auth = auth;
         this.configurations = configurations;
+        this.apiKeys = apiKeys;
+    }
+
+    @GetMapping("/platforms/{platform}/channels/{channel}/api-key")
+    public Map<String, String> apiKeyStatus(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable long platform, @PathVariable long channel) {
+        return Map.of("status",apiKeys.status(auth.current(jwt),platform,channel));
+    }
+
+    @PutMapping("/platforms/{platform}/channels/{channel}/api-key")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void saveApiKey(@AuthenticationPrincipal Jwt jwt, @PathVariable long platform, @PathVariable long channel,
+                           @RequestBody ChannelApiKeyRequest input) {
+        apiKeys.change(auth.current(jwt),platform,channel,input.key() == null ? "" : input.key());
+    }
+
+    @DeleteMapping("/platforms/{platform}/channels/{channel}/api-key")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void clearApiKey(@AuthenticationPrincipal Jwt jwt, @PathVariable long platform, @PathVariable long channel) {
+        apiKeys.change(auth.current(jwt),platform,channel,null);
     }
 
     @GetMapping("/platforms")

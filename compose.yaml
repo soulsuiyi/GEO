@@ -44,6 +44,7 @@ services:
       GEO_BOOTSTRAP_ADMIN_PASSWORD: ${GEO_BOOTSTRAP_ADMIN_PASSWORD:?Set GEO_BOOTSTRAP_ADMIN_PASSWORD in the Compose environment file}
       GEO_SIMULATION_ENABLED: "true"
       GEO_REAL_API_ENABLED: "false"
+      GEO_CHANNEL_KEY_MASTER: ${GEO_CHANNEL_KEY_MASTER:-}
       GEO_REDIS_STREAMS_ENABLED: "true"
       GEO_REDIS_URL: redis://redis:6379
     depends_on:
