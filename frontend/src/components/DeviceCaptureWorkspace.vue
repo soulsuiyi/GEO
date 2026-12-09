@@ -28,7 +28,7 @@ const outcomes = {
 }
 const deviceChannels = computed(() => props.channels.filter(channel =>
   channel.channelCode === 'DESKTOP_WINDOWS'
-    || (['WEB', 'APP_ANDROID'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK')))
+    || (['WEB', 'APP_ANDROID', 'APP_IOS'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK')))
 const isReady = channel => ['VERIFIED', 'MANUAL_CONFIRMED'].includes(channel.status)
 const summaries = computed(() => {
   const groups = new Map()

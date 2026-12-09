@@ -13,12 +13,22 @@ const token = 'A'.repeat(43)
 const ids = ['signedIn', 'loginRequired', 'newChat', 'composer', 'send', 'answer', 'answerReady', 'answerText']
 const selectors = Object.fromEntries(ids.map(id => [id, { using: 'accessibility id', value: id }]))
 
-test('Android 设备进程只领取绑定会话，处理登录、完整回答、掉线和恢复', async t => {
+const targets = [
+  { name: 'Android', channel: 'APP_ANDROID', profileKey: 'GEO_ANDROID_PROFILE',
+    driver: 'UiAutomator2', app: { appPackage: 'org.example.app', appActivity: '.Main' } },
+  { name: 'iOS', channel: 'APP_IOS', profileKey: 'GEO_IOS_PROFILE',
+    driver: 'XCUITest', app: { bundleId: 'org.example.app', updatedWDABundleId: 'org.example.wda', usePreinstalledWDA: true } },
+]
+
+for (const target of targets) {
+  test(target.name + ' 按会话领取并处理登录、回答和掉线恢复', t => verifyAgent(t, target))
+}
+
+async function verifyAgent(t, target) {
   const directory = await mkdtemp(join(tmpdir(), 'geo-android-fixture-'))
-  const profile = join(directory, 'android.json')
+  const profile = join(directory, 'device.json')
   await writeFile(profile, JSON.stringify({
-    sessionRef: 'android-test', udid: 'fixture-serial', appPackage: 'org.example.app',
-    appActivity: '.Main', selectors,
+    sessionRef: 'device-test', udid: 'fixture-serial', ...target.app, selectors,
   }))
   t.after(() => rm(directory, { recursive: true, force: true }))
 
@@ -37,15 +47,15 @@ test('Android 设备进程只领取绑定会话，处理登录、完整回答、
       if (url.pathname.startsWith('/api/v1/device-agent/')) {
         assert.equal(req.headers['x-geo-device-token'], token)
         if (req.method === 'POST') {
-          assert.equal(url.searchParams.get('channelCode'), 'APP_ANDROID')
+          assert.equal(url.searchParams.get('channelCode'), target.channel)
           assert.equal(url.searchParams.get('platformCode'), 'DEEPSEEK')
-          assert.equal(url.searchParams.get('sessionRef'), 'android-test')
+          assert.equal(url.searchParams.get('sessionRef'), 'device-test')
           const expiresAt = new Date(Date.now() + (scenario === 'expired' ? 1_000 : 120_000)).toISOString().slice(0, -1)
           if (url.pathname.endsWith('/login-probes/claim')) {
-            return scenario === 'probe' ? json(200, { sessionId: 2, probeToken: 'probe', sessionRef: 'android-test', expiresAt }) : json(204)
+            return scenario === 'probe' ? json(200, { sessionId: 2, probeToken: 'probe', sessionRef: 'device-test', expiresAt }) : json(204)
           }
-          return json(200, { taskId: 3, leaseToken: 'lease', sessionRef: scenario === 'wrong-session' ? 'other' : 'android-test',
-            question: '安卓采集问题？', expiresAt })
+          return json(200, { taskId: 3, leaseToken: 'lease', sessionRef: scenario === 'wrong-session' ? 'other' : 'device-test',
+            question: '移动端采集问题？', expiresAt })
         }
         result = payload
         return json(204)
@@ -54,7 +64,10 @@ test('Android 设备进程只领取绑定会话，处理登录、完整回答、
       if (url.pathname === '/wd/hub/session') {
         opened++
         const caps = payload.capabilities.alwaysMatch
-        assert.equal(caps['appium:automationName'], 'UiAutomator2')
+        assert.equal(caps.platformName, target.name)
+        assert.equal(caps['appium:automationName'], target.driver)
+        for (const [key, value] of Object.entries(target.app)) assert.equal(caps['appium:' + key], value)
+        assert.equal(caps['appium:useNewWDA'], target.name === 'iOS' ? false : undefined)
         assert.equal(caps['appium:noReset'], true)
         assert.equal(caps['appium:udid'], 'fixture-serial')
         assert.equal(req.headers['x-geo-device-token'], undefined)
@@ -111,7 +124,7 @@ test('Android 设备进程只领取绑定会话，处理登录、完整回答、
     opened = closed = lookups = 0
     result = undefined
     const child = spawn(process.execPath, ['src/agent.mjs', '--once'], {
-      env: { ...process.env, GEO_AGENT_CHANNEL: 'APP_ANDROID', GEO_ANDROID_PROFILE: profile,
+      env: { ...process.env, GEO_AGENT_CHANNEL: target.channel, [target.profileKey]: profile,
         GEO_APPIUM_SERVER: address + '/wd/hub', GEO_AGENT_SERVER: address, GEO_AGENT_DEVICE_ID: '1',
         GEO_AGENT_TOKEN: token },
       stdio: 'pipe',
@@ -137,6 +150,6 @@ test('Android 设备进程只领取绑定会话，处理登录、完整回答、
     { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE', diagnostic: 'LEASE_EXPIRED' })
   assert.equal(opened, 0)
   assert.deepEqual(await run('recovered'), { leaseToken: 'lease', answer: '第一段\n第二段', screenshotPng: png })
-  assert.equal(typed, '安卓采集问题？')
+  assert.equal(typed, '移动端采集问题？')
   assert.equal(closed, 1)
-})
+}

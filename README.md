@@ -103,7 +103,7 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 | `GEO_WEB_ANSWER_TEXT_SELECTOR` | 可选，容器内的回答正文，用于排除操作按钮 |
 | `GEO_WEB_SEND_SELECTOR` | 可选，发送按钮。未设置时在输入框按 Enter |
 
-企业管理员可从「AI 可见度诊断 → 真实端采集与渠道结果」选择问题和已就绪的网页、Android 或 Windows 渠道创建批次。刷新即可查看状态、回答和可用证据。本地功能验证使用模拟网页和设备，真实账号、控件定位和 API 与网页同日对照安排在联调阶段。
+企业管理员可从「AI 可见度诊断 → 真实端采集与渠道结果」选择问题和已就绪的网页、Android、iOS 或 Windows 渠道创建批次。刷新即可查看状态、回答和可用证据。本地功能验证使用模拟网页和设备，真实账号、控件定位和 API 与网页同日对照安排在联调阶段。
 
 API 模式下可从诊断页选取「网页批次的同题」。生成的报告会保留网页批次关联，也可在 API 历史报告中手动选择网页批次对照。系统按相同平台、UTC 日期、题目 ID 和正文快照配对。未配对任务和失败记录仍可查看，四项指标使用双方均有回答且已核验的数据。
 
@@ -125,6 +125,12 @@ API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_M
 | `selectors.answerText` | 可选，容器内各段正文控件，按顺序读取 |
 
 每个控件使用 `{"using":"accessibility id","value":"控件标识"}` 格式，定位方式也可用 `id`、`xpath` 或 `-android uiautomator`。将 `GEO_AGENT_CHANNEL` 设为 `APP_ANDROID`，配置 `GEO_AGENT_DEVICE_ID`、`GEO_AGENT_TOKEN`、`GEO_AGENT_SERVER` 后执行 `npm.cmd start`。Appium 默认地址为 `http://127.0.0.1:4723`，可用 `GEO_APPIUM_SERVER` 覆盖。一个进程只读取本机配置所指定的 Android 会话。
+
+### iOS 采集进程
+
+真实联调时，在后台登记 iOS 设备、签发凭据并绑定 DeepSeek iOS 会话。采集进程与 Appium XCUITest 驱动运行在同一 macOS 节点。先用 Xcode 完成设备配对和 WebDriverAgent 签名，提前准备 WDA 实例，再由管理员直接在 App 内登录。
+
+将 `GEO_AGENT_CHANNEL` 设为 `APP_IOS`，用 `GEO_IOS_PROFILE` 指定本机配置文件的绝对路径，沿用通用设备凭据和服务器变量。配置包含 `sessionRef`、设备 `udid`、已安装 App 的 `bundleId` 和与 Android 相同含义的 `selectors`。iOS 控件可用 `accessibility id`、`id`、`xpath`、`-ios predicate string` 或 `-ios class chain` 定位。可选项包括 `updatedWDABundleId`、`usePreinstalledWDA`，或成对配置 `xcodeOrgId` 和 `xcodeSigningId`。首次签名与安装在联调环境预先完成。
 
 ### Windows 客户端采集进程
 
