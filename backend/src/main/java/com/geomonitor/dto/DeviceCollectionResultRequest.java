@@ -1,0 +1,7 @@
+package com.geomonitor.dto;
+
+import com.geomonitor.common.enums.DeviceTaskOutcome;
+
+/** 执行成功时提交回答，失败时提交标准失败类型。 */
+public record DeviceCollectionResultRequest(String leaseToken, String answer, String modelVersion,
+                                            DeviceTaskOutcome failure) {}

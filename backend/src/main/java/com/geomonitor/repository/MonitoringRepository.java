@@ -265,6 +265,15 @@ public class MonitoringRepository {
                 """).params(enterprise, brand).query(MonitoringQuestionRow.class).list();
     }
 
+    public List<MonitoringQuestionRow> selectedQuestions(long enterprise, long brand, Iterable<Long> questionIds) {
+        return db.sql("""
+                SELECT id,category,priority,question_text,standard_answer FROM question
+                WHERE enterprise_id=:enterprise AND brand_id=:brand AND status='ACTIVE' AND confirmed_at IS NOT NULL
+                  AND id IN (:ids)
+                """).param("enterprise", enterprise).param("brand", brand).param("ids", questionIds)
+                .query(MonitoringQuestionRow.class).list();
+    }
+
     /** 当前策略使用 API 和历史模拟渠道。真实端设备渠道由企业采集账号模块管理。 */
     public List<MonitoringChannelRow> channels() {
         return db.sql("""

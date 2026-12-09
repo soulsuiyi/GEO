@@ -188,7 +188,7 @@ public class CollectionAccountService {
     }
 
     /** 与成员变更按同一顺序锁企业，避免已撤销权限的管理员完成写入。 */
-    private long lockAdmin(Viewer actor) {
+    long lockAdmin(Viewer actor) {
         long enterprise = requireAdmin(actor);
         tenants.lockActiveEnterprise(enterprise).orElseThrow(AuthService::forbidden);
         tenants.activeMember(enterprise, actor.userId(), actor.role()).orElseThrow(AuthService::forbidden);

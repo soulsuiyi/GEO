@@ -1,0 +1,186 @@
+package com.geomonitor.repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Repository;
+
+import com.geomonitor.repository.projection.DeviceBatchTaskRow;
+import com.geomonitor.repository.projection.DeviceTaskCandidateRow;
+import com.geomonitor.repository.projection.DeviceTaskLeaseRow;
+
+/** 真实端任务底账。修改操作由服务层在同一个企业锁事务内编排。 */
+@Repository
+@Profile("mysql")
+public class DeviceCollectionRepository {
+    private static final String SESSION_JOINS = """
+            FROM collection_account_brand g
+            JOIN collection_account a ON a.enterprise_id=g.enterprise_id AND a.id=g.account_id
+            JOIN collection_account_session s ON s.enterprise_id=a.enterprise_id AND s.account_id=a.id
+            JOIN collection_device d ON d.enterprise_id=s.enterprise_id AND d.id=s.device_id
+            JOIN platform_channel c ON c.id=s.channel_id AND c.platform_id=a.platform_id
+            JOIN platform p ON p.id=c.platform_id
+            """;
+    private static final String READY_SESSION = """
+            WHERE g.enterprise_id=:enterprise AND a.status='ACTIVE'
+              AND s.login_status='MANUAL_CONFIRMED' AND s.disabled_at IS NULL
+              AND d.status='ENABLED' AND d.device_type=c.device_type
+              AND c.source_layer='REAL' AND c.enabled=TRUE AND p.enabled=TRUE
+            """;
+    private final JdbcClient db;
+
+    public DeviceCollectionRepository(JdbcClient db) {
+        this.db = db;
+    }
+
+    public boolean eligible(long enterprise, long brand, long channel, Long session) {
+        return db.sql("SELECT EXISTS(SELECT 1 " + SESSION_JOINS + READY_SESSION + """
+                 AND g.brand_id=:brand AND c.id=:channel AND (:session IS NULL OR s.id=:session))
+                """).param("enterprise", enterprise).param("brand", brand).param("channel", channel)
+                .param("session", session).query(Boolean.class).single();
+    }
+
+    public void enqueue(long enterprise, long brand, long batch, long question, long channel, String snapshot) {
+        db.sql("""
+                INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,query_params)
+                VALUES (?,?,?,?,?,1,UTC_TIMESTAMP(6),?)
+                """).params(enterprise, brand, batch, question, channel, snapshot).update();
+    }
+
+    public List<DeviceBatchTaskRow> tasks(long enterprise, long brand, long batch) {
+        return db.sql("""
+                SELECT t.id AS task_id,t.question_id,p.code AS platform_code,c.code AS channel_code,
+                       t.status,t.outcome_code,r.id AS result_id
+                FROM monitor_task t JOIN platform_channel c ON c.id=t.channel_id
+                JOIN platform p ON p.id=c.platform_id
+                LEFT JOIN monitor_result r ON r.task_id=t.id AND r.enterprise_id=t.enterprise_id AND r.brand_id=t.brand_id
+                WHERE t.enterprise_id=? AND t.brand_id=? AND t.batch_id=? AND c.device_type IS NOT NULL
+                ORDER BY t.id
+                """).params(enterprise, brand, batch).query(DeviceBatchTaskRow.class).list();
+    }
+
+    public Optional<String> answer(long enterprise, long brand, long batch, long result) {
+        return db.sql("""
+                SELECT r.answer_full_text FROM monitor_result r
+                JOIN monitor_task t ON t.id=r.task_id AND t.enterprise_id=r.enterprise_id AND t.brand_id=r.brand_id
+                JOIN platform_channel c ON c.id=t.channel_id
+                WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=? AND r.id=?
+                    AND r.source_layer='REAL' AND c.device_type IS NOT NULL
+                """).params(enterprise, brand, batch, result).query(String.class).optional();
+    }
+
+    public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device) {
+        return db.sql("""
+                SELECT t.id AS task_id,t.batch_id,a.id AS account_id,s.id AS session_id,p.code AS platform_code,
+                       c.code AS channel_code,s.session_ref,
+                       JSON_UNQUOTE(JSON_EXTRACT(t.query_params,'$.question')) AS question
+                """ + SESSION_JOINS + """
+                JOIN monitor_task t ON t.enterprise_id=g.enterprise_id AND t.brand_id=g.brand_id AND t.channel_id=c.id
+                JOIN brand b ON b.enterprise_id=t.enterprise_id AND b.id=t.brand_id AND b.status='ACTIVE'
+                """ + READY_SESSION + """
+                 AND d.id=:device AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
+                 AND t.status IN ('PENDING','RETRY_WAIT','PAUSED')
+                 AND COALESCE(t.next_retry_at,t.scheduled_at)<=UTC_TIMESTAMP(6)
+                ORDER BY t.scheduled_at,t.id,s.id LIMIT 1
+                """).param("enterprise", enterprise).param("device", device)
+                .query(DeviceTaskCandidateRow.class).optional();
+    }
+
+    /** 清除超时尝试，已达到重试上限的任务直接失败。 */
+    public void expire(long enterprise, int maxAttempts) {
+        db.sql("""
+                UPDATE monitor_task t JOIN monitor_attempt m ON m.task_id=t.id AND m.status='RUNNING'
+                SET m.status='EXPIRED',m.finished_at=UTC_TIMESTAMP(6),m.error_code='LEASE_EXPIRED',
+                    m.duration_ms=TIMESTAMPDIFF(MICROSECOND,m.started_at,UTC_TIMESTAMP(6)) DIV 1000,
+                    t.status=IF(m.attempt_no>=?,'FAILED','RETRY_WAIT'),
+                    t.completed_at=IF(m.attempt_no>=?,UTC_TIMESTAMP(6),NULL),
+                    t.outcome_code='LEASE_EXPIRED',t.next_retry_at=UTC_TIMESTAMP(6),
+                    t.lease_token=NULL,t.lease_expires_at=NULL
+                WHERE t.enterprise_id=? AND t.status='RUNNING' AND t.lease_expires_at<=UTC_TIMESTAMP(6)
+                    AND m.collection_session_id IS NOT NULL
+                """).params(maxAttempts, maxAttempts, enterprise).update();
+    }
+
+    public boolean deviceExists(long enterprise, long device) {
+        return db.sql("SELECT EXISTS(SELECT 1 FROM collection_device WHERE enterprise_id=? AND id=?)")
+                .params(enterprise, device).query(Boolean.class).single();
+    }
+
+    public LocalDateTime claim(long enterprise, long device, DeviceTaskCandidateRow task, String token, int seconds) {
+        db.sql("""
+                UPDATE monitor_task SET status='RUNNING',lease_token=UUID_TO_BIN(?),
+                    lease_expires_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)),
+                    dispatched_at=UTC_TIMESTAMP(6),started_at=COALESCE(started_at,UTC_TIMESTAMP(6)),next_retry_at=NULL
+                WHERE id=? AND enterprise_id=?
+                """).params(token, seconds, task.taskId(), enterprise).update();
+        LocalDateTime expires = db.sql("SELECT lease_expires_at FROM monitor_task WHERE id=?")
+                .param(task.taskId()).query(LocalDateTime.class).single();
+        db.sql("UPDATE collection_device SET lease_token=UUID_TO_BIN(?),lease_expires_at=? WHERE id=? AND enterprise_id=?")
+                .params(token, expires, device, enterprise).update();
+        int sequence = db.sql("SELECT COALESCE(MAX(attempt_no),0)+1 FROM monitor_attempt WHERE task_id=?")
+                .param(task.taskId()).query(Integer.class).single();
+        db.sql("""
+                INSERT INTO monitor_attempt(task_id,attempt_no,device_id,status,started_at,collection_account_id,collection_session_id)
+                VALUES (?,?,?,'RUNNING',UTC_TIMESTAMP(6),?,?)
+                """).params(task.taskId(), sequence, device, task.accountId(), task.sessionId()).update();
+        return expires;
+    }
+
+    public Optional<DeviceTaskLeaseRow> lease(long enterprise, long device, long task, String token) {
+        return db.sql("""
+                SELECT t.id AS task_id,t.brand_id,t.batch_id,m.id AS attempt_id,m.attempt_no,
+                       m.collection_account_id AS account_id,m.collection_session_id AS session_id,
+                       t.channel_id,t.status,(t.lease_expires_at>UTC_TIMESTAMP(6)) AS lease_valid
+                FROM monitor_task t JOIN monitor_attempt m ON m.task_id=t.id
+                WHERE t.enterprise_id=? AND t.id=? AND m.device_id=? AND t.lease_token=UUID_TO_BIN(?)
+                    AND m.collection_session_id IS NOT NULL
+                    AND m.attempt_no=(SELECT MAX(latest.attempt_no) FROM monitor_attempt latest WHERE latest.task_id=t.id)
+                """).params(enterprise, task, device, token).query(DeviceTaskLeaseRow.class).optional();
+    }
+
+    public long saveResult(long enterprise, DeviceTaskLeaseRow lease, String answer, String model) {
+        var key = new GeneratedKeyHolder();
+        db.sql("""
+                INSERT INTO monitor_result(enterprise_id,brand_id,task_id,source_layer,capture_method,question_snapshot,
+                    standard_answer_snapshot,fact_versions_snapshot,sampling_snapshot,answer_full_text,model_version,captured_at)
+                SELECT enterprise_id,brand_id,id,'REAL','AUTOMATED',query_params->>'$.question',
+                    IF(JSON_TYPE(query_params->'$.standardAnswer')='NULL',NULL,query_params->>'$.standardAnswer'),
+                    query_params->'$.facts',
+                    JSON_OBJECT('channelId',channel_id,'deviceSessionId',?),?,?,UTC_TIMESTAMP(6)
+                FROM monitor_task WHERE enterprise_id=? AND id=?
+                """).param(lease.sessionId()).param(answer).param(model).param(enterprise)
+                .param(lease.taskId()).update(key, "id");
+        return key.getKey().longValue();
+    }
+
+    public long resultId(long enterprise, long task) {
+        return db.sql("SELECT id FROM monitor_result WHERE enterprise_id=? AND task_id=?")
+                .params(enterprise, task).query(Long.class).single();
+    }
+
+    public void finish(long enterprise, long device, DeviceTaskLeaseRow lease, String token,
+                       String taskStatus, String attemptStatus, String outcome) {
+        db.sql("""
+                UPDATE monitor_attempt SET status=?,error_code=?,finished_at=UTC_TIMESTAMP(6),
+                    duration_ms=TIMESTAMPDIFF(MICROSECOND,started_at,UTC_TIMESTAMP(6)) DIV 1000 WHERE id=?
+                """).param(attemptStatus).param("SUCCEEDED".equals(attemptStatus) ? null : outcome)
+                .param(lease.attemptId()).update();
+        db.sql("""
+                UPDATE monitor_task SET status=:status,outcome_code=:outcome,
+                    completed_at=IF(:status IN ('SUCCEEDED','FAILED','CANCELLED'),UTC_TIMESTAMP(6),NULL),
+                    next_retry_at=IF(:status='RETRY_WAIT',TIMESTAMPADD(SECOND,15,UTC_TIMESTAMP(6)),NULL),
+                    lease_expires_at=UTC_TIMESTAMP(6),
+                    lease_token=IF(:status='SUCCEEDED',lease_token,NULL)
+                WHERE enterprise_id=:enterprise AND id=:id
+                """).param("status", taskStatus).param("outcome", outcome)
+                .param("enterprise", enterprise).param("id", lease.taskId()).update();
+        db.sql("""
+                UPDATE collection_device SET lease_token=NULL,lease_expires_at=NULL
+                WHERE enterprise_id=? AND id=? AND lease_token=UUID_TO_BIN(?)
+                """).params(enterprise, device, token).update();
+    }
+}
