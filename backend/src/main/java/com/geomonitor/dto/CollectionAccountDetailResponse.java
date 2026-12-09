@@ -1,0 +1,12 @@
+package com.geomonitor.dto;
+
+import java.util.List;
+
+import com.geomonitor.entity.CollectionAccount;
+import com.geomonitor.entity.CollectionAccountSession;
+import com.geomonitor.repository.projection.CollectionAttemptRow;
+
+/** 采集账号详情，包含有效绑定、品牌和最近执行记录。 */
+public record CollectionAccountDetailResponse(CollectionAccount account, List<Long> brandIds,
+                                              List<CollectionAccountSession> sessions,
+                                              List<CollectionAttemptRow> attempts) {}

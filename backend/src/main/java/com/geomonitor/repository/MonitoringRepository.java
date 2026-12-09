@@ -265,10 +265,12 @@ public class MonitoringRepository {
                 """).params(enterprise, brand).query(MonitoringQuestionRow.class).list();
     }
 
+    /** 当前策略使用 API 和历史模拟渠道。真实端设备渠道由企业采集账号模块管理。 */
     public List<MonitoringChannelRow> channels() {
         return db.sql("""
                 SELECT c.id,p.id AS platform_id,p.code AS platform_code,p.name,c.source_layer AS layer FROM platform_channel c
-                JOIN platform p ON p.id=c.platform_id WHERE c.enabled=TRUE AND p.enabled=TRUE ORDER BY c.id
+                JOIN platform p ON p.id=c.platform_id
+                WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.device_type IS NULL ORDER BY c.id
                 """).query(MonitoringChannelRow.class).list();
     }
 

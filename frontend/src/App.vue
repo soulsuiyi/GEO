@@ -4,6 +4,7 @@ import { ElButton, ElTag } from 'element-plus'
 import { request } from './api/request.js'
 import BrandWorkspace from './components/BrandWorkspace.vue'
 import MonitoringWorkspace from './components/MonitoringWorkspace.vue'
+import CollectionAccountWorkspace from './components/CollectionAccountWorkspace.vue'
 
 const profile = ref(null)
 const accessToken = ref('')
@@ -28,7 +29,9 @@ const navigation = computed(() => {
     { id: 'knowledge', name: '云知识库' },
     { id: 'brands', name: '品牌管理' },
     { id: 'questions', name: '问题库' },
-    ...(profile.value?.role === 'ENTERPRISE_ADMIN' ? [{ id: 'members', name: '成员管理' }] : []),
+    ...(profile.value?.role === 'ENTERPRISE_ADMIN' ? [
+      { id: 'collection-accounts', name: '采集账号' }, { id: 'members', name: '成员管理' },
+    ] : []),
   ]
 })
 const title = computed(() => navigation.value.find(item => item.id === page.value)?.name)
@@ -43,7 +46,7 @@ function authorized() {
 }
 
 async function loadRows() {
-  if (brandWorkspace.value || monitoringWorkspace.value) return
+  if (brandWorkspace.value || monitoringWorkspace.value || page.value === 'collection-accounts') return
   rows.value = (await request.get(endpoint.value, authorized())).data
 }
 
@@ -181,6 +184,9 @@ onMounted(async () => {
     </nav>
     <main v-if="monitoringWorkspace" class="workspace">
       <MonitoringWorkspace :key="profile.enterpriseId + ':' + page" :kind="page" :role="profile.role" :config="authorized()" />
+    </main>
+    <main v-else-if="page === 'collection-accounts'" class="workspace">
+      <CollectionAccountWorkspace :key="profile.enterpriseId" :config="authorized()" />
     </main>
     <main v-else-if="brandWorkspace" class="workspace">
       <BrandWorkspace :key="profile.enterpriseId + ':' + page" :kind="page" :role="profile.role" :config="authorized()" />

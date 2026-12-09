@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
+import { channelLabel } from '../collectionChannels.js'
 
 const props=defineProps({kind:String,role:String,config:Object})
 const brands=ref([])
@@ -11,6 +12,7 @@ const plans=ref([])
 const trends=ref([])
 const detail=ref(null)
 const options=ref({mode:'DISABLED',platforms:[]})
+const realChannels=ref([])
 const platformIds=ref([])
 const questionLimit=ref(1)
 const failures=ref([])
@@ -51,7 +53,12 @@ async function run(action) {
 async function load(resetOptions=false){
   if(!brand.value) return
   if(resetOptions){
-    options.value=(await request.get(base.value+'/diagnosis-options',props.config)).data
+    const [diagnosis, availability] = await Promise.all([
+      request.get(base.value+'/diagnosis-options',props.config),
+      request.get('/brands/'+brand.value+'/collection-channel-availability',props.config),
+    ])
+    options.value=diagnosis.data
+    realChannels.value=availability.data
     platformIds.value=[]
     questionLimit.value=1
   }
@@ -163,6 +170,16 @@ onMounted(()=>run(async()=>{
       <ElButton v-if="writer && isDiagnosis" type="primary" :loading="busy" :disabled="!platformIds.length || invalidQuestionLimit" @click="diagnose">发起诊断</ElButton>
       <ElButton v-if="writer && !isDiagnosis" type="primary" :disabled="busy || !options.platforms.length" @click="startPlan(null)">创建监控计划</ElButton>
     </div>
+    <details v-if="realChannels.length" class="platform-options">
+      <summary>真实端渠道准备状态</summary>
+      <p>真实端自动采集接入后开放选择。</p>
+      <ul>
+        <li v-for="channel in realChannels" :key="channel.channelId">
+          {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}：
+          {{ channel.status === 'MANUAL_CONFIRMED' ? '会话已人工确认' : '没有已授权且确认登录的会话' }}
+        </li>
+      </ul>
+    </details>
     <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
       <legend>检测平台</legend>
       <label v-for="platform in options.platforms" :key="platform.id">
