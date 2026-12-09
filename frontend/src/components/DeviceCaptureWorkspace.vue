@@ -5,7 +5,8 @@ import { ElButton, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
-import { captureDiagnosticLabel, channelLabel } from '../collectionChannels.js'
+import { captureDiagnosticLabel, channelLabel, channelStatusLabel, isChannelReady } from '../collectionChannels.js'
+import PlatformChannelCards from './PlatformChannelCards.vue'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
 const emit = defineEmits(['batches-updated'])
@@ -33,7 +34,6 @@ const outcomes = {
 const deviceChannels = computed(() => props.channels.filter(channel =>
   channel.channelCode === 'DESKTOP_WINDOWS'
     || (['WEB', 'APP_ANDROID', 'APP_IOS'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK')))
-const isReady = channel => ['VERIFIED', 'MANUAL_CONFIRMED'].includes(channel.status)
 const summaries = computed(() => {
   const groups = new Map()
   for (const row of rows.value) {
@@ -132,26 +132,31 @@ onBeforeUnmount(() => {
   <details class="device-collection">
     <summary>真实端采集与渠道结果</summary>
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="admin" class="capture-form workspace-toolbar" @submit.prevent="submit">
+    <form v-if="admin" class="capture-form" @submit.prevent="submit">
       <fieldset class="choice-group" :disabled="busy">
         <legend>采集渠道</legend>
-        <div class="choice-list choice-list--stack">
-          <label v-for="channel in deviceChannels" :key="channel.channelId" class="choice-option">
-            <input v-model="selectedChannels" type="checkbox" :value="channel.channelId" :disabled="!isReady(channel)">
-            <span>{{ channel.platformName }} {{ channelLabel(channel.channelCode) }}
-              <small v-if="!isReady(channel)">待联调或无可用会话</small>
-            </span>
-          </label>
-        </div>
+        <PlatformChannelCards v-if="deviceChannels.length" :channels="deviceChannels" v-slot="{ channels }">
+          <div class="choice-list choice-list--stack">
+            <label v-for="channel in channels" :key="channel.channelId" class="choice-option">
+              <input v-model="selectedChannels" type="checkbox" :value="channel.channelId" :disabled="!isChannelReady(channel)">
+              <span>{{ channelLabel(channel.channelCode) }}
+                <small v-if="!isChannelReady(channel)">{{ channelStatusLabel(channel) }}</small>
+              </span>
+            </label>
+          </div>
+        </PlatformChannelCards>
+        <p v-else>暂无支持设备采集的渠道。</p>
       </fieldset>
-      <label class="toolbar-field">已确认问题
-        <WorkspaceSelect v-model="selectedQuestions" multiple :disabled="busy" required aria-label="采集问题">
-          <ElOption v-for="question in questions" :key="question.id" :value="question.id" :label="question.questionText" />
-        </WorkspaceSelect>
-      </label>
-      <ElButton type="primary" native-type="submit" :disabled="busy || !selectedChannels.length || !selectedQuestions.length">
-        创建采集批次
-      </ElButton>
+      <div class="capture-form-actions workspace-toolbar">
+        <label class="toolbar-field">已确认问题
+          <WorkspaceSelect v-model="selectedQuestions" multiple :disabled="busy" required aria-label="采集问题">
+            <ElOption v-for="question in questions" :key="question.id" :value="question.id" :label="question.questionText" />
+          </WorkspaceSelect>
+        </label>
+        <ElButton type="primary" native-type="submit" :disabled="busy || !selectedChannels.length || !selectedQuestions.length">
+          创建采集批次
+        </ElButton>
+      </div>
     </form>
     <div class="capture-actions workspace-toolbar workspace-toolbar--center workspace-toolbar--split">
       <strong>采集批次</strong>
@@ -201,6 +206,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .device-collection { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d6deeb; }
 .capture-form, .capture-actions { margin-top: 12px; }
+.capture-form fieldset { margin-inline: 0; }
+.capture-form-actions { margin-top: 12px; }
+.capture-form-actions .toolbar-field { flex: 1 1 240px; }
 .capture-evidence { margin-top: 12px; }
 .capture-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture-evidence img { max-width: 100%; }

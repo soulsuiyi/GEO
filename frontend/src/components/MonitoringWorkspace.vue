@@ -5,7 +5,8 @@ import { ElButton, ElTag, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
-import { channelLabel } from '../collectionChannels.js'
+import { channelLabel, channelStatusLabel, isChannelReady } from '../collectionChannels.js'
+import PlatformChannelCards from './PlatformChannelCards.vue'
 import DeviceCaptureWorkspace from './DeviceCaptureWorkspace.vue'
 import ManualCaptureWorkspace from './ManualCaptureWorkspace.vue'
 import ChannelComparisonWorkspace from './ChannelComparisonWorkspace.vue'
@@ -188,13 +189,14 @@ onMounted(()=>run(async()=>{
     </div>
     <details v-if="realChannels.length" class="platform-options">
       <summary>真实端渠道准备状态</summary>
-      <ul>
-        <li v-for="channel in realChannels" :key="channel.channelId">
-          {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}：
-          {{ channel.status === 'VERIFIED' ? '会话已通过设备验证'
-            : channel.status === 'MANUAL_CONFIRMED' ? '会话已人工确认' : '缺少可用的已授权设备会话' }}
-        </li>
-      </ul>
+      <PlatformChannelCards :channels="realChannels" v-slot="{ channels }">
+        <ul class="channel-status-list">
+          <li v-for="channel in channels" :key="channel.channelId">
+            <strong>{{ channelLabel(channel.channelCode) }}</strong>
+            <span :class="{ 'channel-ready': isChannelReady(channel) }">{{ channelStatusLabel(channel) }}</span>
+          </li>
+        </ul>
+      </PlatformChannelCards>
     </details>
     <ManualCaptureWorkspace v-if="writer || captureReviewer" :key="brand" :brand="brand" :channels="realChannels"
       :submitter="writer" :reviewer="captureReviewer" :config="config" @published="deviceCapture?.refreshBatches()" />
@@ -333,4 +335,10 @@ td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
 .platform-options:not(.choice-group) { padding: 8px 12px; border: 1px solid #d6deeb; }
 .platform-options > label { display:inline-flex; gap:5px; margin:8px 16px 0 0; align-items:center; }
 .platform-options input[type="number"] { width:5em; }
+.channel-status-list { margin: 0; padding: 0; list-style: none; }
+.channel-status-list li { display: grid; gap: 2px; padding: 6px 0; font-size: 13px; }
+.channel-status-list li + li { border-top: 1px solid #edf1f7; }
+.channel-status-list strong { color: #324666; font-weight: 500; }
+.channel-status-list span { color: #536782; font-size: 12px; }
+.channel-status-list .channel-ready { color: #206243; }
 </style>

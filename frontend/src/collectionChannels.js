@@ -7,6 +7,31 @@ const labels = {
 
 export const channelLabel = code => labels[code] ?? code
 
+export function groupChannelsByPlatform(channels) {
+  const platforms = new Map()
+  const order = Object.keys(labels)
+  const channelOrder = code => order.includes(code) ? order.indexOf(code) : order.length
+
+  for (const channel of channels) {
+    if (!platforms.has(channel.platformCode)) {
+      platforms.set(channel.platformCode, { code: channel.platformCode, name: channel.platformName, channels: [] })
+    }
+    platforms.get(channel.platformCode).channels.push(channel)
+  }
+  for (const platform of platforms.values()) {
+    platform.channels.sort((a, b) => channelOrder(a.channelCode) - channelOrder(b.channelCode))
+  }
+  return [...platforms.values()]
+}
+
+export const isChannelReady = channel => ['VERIFIED', 'MANUAL_CONFIRMED'].includes(channel.status)
+
+export function channelStatusLabel(channel) {
+  if (channel.status === 'VERIFIED') return '设备会话已验证'
+  if (channel.status === 'MANUAL_CONFIRMED') return '会话已人工确认'
+  return '缺少可用的已授权设备会话'
+}
+
 const diagnostics = {
   LEASE_EXPIRED: '执行时限已到',
   SESSION_MISMATCH: '设备绑定会话不匹配',
