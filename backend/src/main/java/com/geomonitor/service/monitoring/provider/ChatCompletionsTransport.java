@@ -1,20 +1,26 @@
 package com.geomonitor.service.monitoring.provider;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.geomonitor.service.monitoring.provider.PlatformClient.Citation;
 import com.geomonitor.service.monitoring.provider.PlatformClient.Response;
@@ -57,11 +63,25 @@ final class ChatCompletionsTransport {
             }
             var body = Map.of("model", model, "stream", false, "messages",
                     List.of(Map.of("role", "user", "content", question)));
-            var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8))
+            int timeoutMs = Math.max(100, Math.min(15_000, environment.getProperty("geo.api.timeout-ms", Integer.class, 8_000)));
+            var request = HttpRequest.newBuilder(uri).timeout(Duration.ofMillis(timeoutMs))
                     .header("Authorization", "Bearer " + key).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
-            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) return Response.failed("API_HTTP_" + response.statusCode());
+            var pending = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response;
+            try {
+                response = pending.get(timeoutMs, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException timeout) {
+                pending.cancel(true);
+                return Response.failed("API_TIMEOUT");
+            } catch (InterruptedException interrupted) {
+                pending.cancel(true);
+                throw interrupted;
+            }
+            if (response.statusCode() != 200) {
+                Long retryAfter = response.headers().firstValue("Retry-After").map(ChatCompletionsTransport::retryAfter).orElse(null);
+                return new Response(null, null, List.of(), "API_HTTP_" + response.statusCode(), retryAfter);
+            }
             JsonNode payload = json.readTree(response.body());
             if (payload == null) return Response.failed("API_EMPTY_ANSWER");
             JsonNode message = payload.path("choices").path(0).path("message");
@@ -70,15 +90,29 @@ final class ChatCompletionsTransport {
             String returnedModel = payload.path("model").asText(model);
             return new Response(answer, returnedModel.substring(0, Math.min(100, returnedModel.length())),
                     citations(payload, message), null);
-        } catch (java.net.http.HttpTimeoutException timeout) {
-            return Response.failed("API_TIMEOUT");
-        } catch (IOException failure) {
+        } catch (ExecutionException failure) {
+            return Response.failed(failure.getCause() instanceof java.net.http.HttpTimeoutException
+                    ? "API_TIMEOUT" : "API_NETWORK_ERROR");
+        } catch (JsonProcessingException failure) {
             return Response.failed("API_RESPONSE_ERROR");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return Response.failed("API_INTERRUPTED");
         } catch (IllegalArgumentException invalid) {
             return Response.failed("API_CONFIGURATION_INVALID");
+        }
+    }
+
+    private static Long retryAfter(String value) {
+        try {
+            return Math.max(0, Long.parseLong(value.strip()));
+        } catch (NumberFormatException ignored) {
+            try {
+                return Math.max(0, Duration.between(ZonedDateTime.now(),
+                        ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME)).toSeconds() + 1);
+            } catch (DateTimeParseException invalid) {
+                return null;
+            }
         }
     }
 

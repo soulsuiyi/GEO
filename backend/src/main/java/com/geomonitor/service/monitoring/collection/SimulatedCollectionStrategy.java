@@ -76,20 +76,6 @@ final class SimulatedCollectionStrategy implements CollectionStrategy {
         return tally.summary(channel.name(), channel.layer());
     }
 
-    private static Double rate(int hits, int count) {
-        // 分母为零时交由报告显示「无样本」，与存在样本但命中率为 0% 区分。
-        return count == 0 ? null : Math.round(hits*10000.0/count)/100.0;
-    }
-
-    private static String grade(int score) {
-        if (score >= 90) return "主导";
-        if (score >= 75) return "健康";
-        if (score >= 60) return "成长";
-        if (score >= 40) return "边缘";
-        if (score >= 20) return "危急";
-        return "隐形";
-    }
-
     /** 累计一个渠道的样本、事实和引用统计，供该渠道生成汇总指标与诊断分数。 */
     static final class Tally {
         int samples, mentions, recommendations, facts, correct, citations, valid;
@@ -105,16 +91,14 @@ final class SimulatedCollectionStrategy implements CollectionStrategy {
             scenarios.add(category);
         }
         Summary summary(String platform, String layer) {
-            Double mention = rate(mentions, samples);
-            Double recommendation = rate(recommendations, samples);
-            Double accuracy = rate(correct, facts);
-            Double validity = rate(valid, citations);
+            Double mention = MonitoringMetrics.rate(mentions, samples);
+            Double recommendation = MonitoringMetrics.rate(recommendations, samples);
+            Double accuracy = MonitoringMetrics.rate(correct, facts);
+            Double validity = MonitoringMetrics.rate(valid, citations);
             // 各诊断维度内的子项等权；缺少事实或引用的统计分母时，不计算总分。
-            Integer score = accuracy == null || validity == null ? null : (int)Math.round(
-                    .2*(mention+(valid > 0 ? 100 : 0))/2+.4*(recommendation+accuracy)/2
-                    +.4*(validity+25*scenarios.size())/2);
+            Integer score = MonitoringMetrics.score(mention, recommendation, accuracy, validity, valid, scenarios.size());
             return new Summary(platform, layer, samples, mention, recommendation, accuracy, validity,
-                    score, score == null ? null : grade(score));
+                    score, score == null ? null : MonitoringMetrics.grade(score));
         }
     }
     /** 模拟模式的渠道汇总。缺少对应分母时，该百分比或综合评分为空。 */

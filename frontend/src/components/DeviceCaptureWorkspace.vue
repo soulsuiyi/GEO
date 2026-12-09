@@ -5,6 +5,7 @@ import { request } from '../api/request.js'
 import { channelLabel } from '../collectionChannels.js'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
+const emit = defineEmits(['batches-updated'])
 const base = '/brands/' + props.brand + '/device-collection-batches'
 const batches = ref([])
 const questions = ref([])
@@ -68,6 +69,7 @@ function closeResult() {
 
 async function loadBatches() {
   batches.value = (await request.get(base, props.config)).data
+  emit('batches-updated', batches.value)
 }
 
 async function loadBatch(id) {

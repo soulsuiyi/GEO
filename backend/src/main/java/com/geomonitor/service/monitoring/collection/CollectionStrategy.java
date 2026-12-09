@@ -1,6 +1,7 @@
 package com.geomonitor.service.monitoring.collection;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 import com.geomonitor.repository.projection.MonitoringChannelRow;
 import com.geomonitor.repository.projection.MonitoringFactRow;
@@ -31,6 +32,12 @@ public interface CollectionStrategy {
 
     /** 采集一个渠道的一道题，返回回答、引用或失败编码，供监测服务统一写入。 */
     CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question, List<MonitoringFactRow> facts);
+
+    /** 外部策略在发送前检查停止原因，空值允许继续。 */
+    default CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question,
+                                     List<MonitoringFactRow> facts, Supplier<String> stopReason) {
+        return collect(channel, question, facts);
+    }
 
     /** 汇总同一渠道的观测，输出该模式的报告口径。 */
     ChannelSummary summarize(MonitoringChannelRow channel, List<Observation> observations);

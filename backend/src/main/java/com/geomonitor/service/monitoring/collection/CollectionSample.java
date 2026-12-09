@@ -1,6 +1,7 @@
 package com.geomonitor.service.monitoring.collection;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 /**
  * 一次采样的标准结果。
@@ -10,9 +11,17 @@ import java.util.List;
  * @param citations 供应商返回的真实引用，缺失时为空列表
  * @param failure 标准失败编码，成功时为空
  * @param simulation 模拟判定数据，真实采集时为空
+ * @param attempts 各次供应商请求的时间与结果，不包含请求正文或凭据
  */
 public record CollectionSample(String answer, String model, List<Citation> citations, String failure,
-                               SimulationAssessment simulation) {
+                               SimulationAssessment simulation, List<Attempt> attempts) {
+    public CollectionSample(String answer, String model, List<Citation> citations, String failure,
+                            SimulationAssessment simulation) {
+        this(answer, model, citations, failure, simulation, List.of());
+    }
+
+    /** 一次实际发送的 API 请求。 */
+    public record Attempt(LocalDateTime startedAt, LocalDateTime finishedAt, String failure) {}
     /**
      * 接口返回的引用证据。
      *

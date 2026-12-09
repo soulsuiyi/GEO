@@ -101,6 +101,7 @@ public class DeviceCollectionService {
             var question = questions.get(questionId);
             var snapshot = new HashMap<String, Object>();
             snapshot.put("question", question.questionText());
+            snapshot.put("category", question.category());
             snapshot.put("standardAnswer", question.standardAnswer());
             snapshot.put("facts", monitoring.activeFacts(enterprise, brand, questionId));
             String serialized = write(snapshot);

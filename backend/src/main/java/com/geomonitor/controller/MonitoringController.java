@@ -20,7 +20,9 @@ import com.geomonitor.dto.MonitoringPlanResponse;
 import com.geomonitor.dto.MonitoringResultResponse;
 import com.geomonitor.dto.MonitoringTrendResponse;
 import com.geomonitor.dto.StatusRequest;
+import com.geomonitor.dto.ChannelComparisonResponse;
 import com.geomonitor.service.AuthService;
+import com.geomonitor.service.ChannelComparisonService;
 import com.geomonitor.service.MonitoringService;
 
 @RestController
@@ -29,10 +31,12 @@ import com.geomonitor.service.MonitoringService;
 public class MonitoringController {
     private final AuthService auth;
     private final MonitoringService monitoring;
+    private final ChannelComparisonService comparisons;
 
-    public MonitoringController(AuthService auth, MonitoringService monitoring) {
+    public MonitoringController(AuthService auth, MonitoringService monitoring, ChannelComparisonService comparisons) {
         this.auth = auth;
         this.monitoring = monitoring;
+        this.comparisons = comparisons;
     }
 
     @PostMapping("/diagnoses")
@@ -66,6 +70,12 @@ public class MonitoringController {
     @GetMapping("/reports/{id}/results")
     public List<MonitoringResultResponse> results(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
         return monitoring.results(auth.current(jwt), brandId, id).stream().map(MonitoringResultResponse::from).toList();
+    }
+
+    @GetMapping("/reports/{id}/channel-comparison")
+    public ChannelComparisonResponse compare(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+                                             @PathVariable long id, @RequestParam long webBatchId) {
+        return comparisons.compare(auth.current(jwt), brandId, id, webBatchId);
     }
 
     @GetMapping("/trends")

@@ -12,5 +12,7 @@ import java.time.LocalDateTime;
  * @param ruleVersion {@code baseline_report.rule_version}，用于评估、汇总或生成报告的统计口径版本。
  * @param createdAt {@code baseline_report.created_at}，记录创建时间。
  * @param metricsSnapshot {@code baseline_report.metrics_snapshot}，报告在指定窗口和口径下的指标快照。
+ * @param webBatchId 发起 API 采集时关联的同题网页批次，普通报告为空。
  */
-public record DiagnosisReportRow(long id, long batchId, Long planId, String status, String ruleVersion, LocalDateTime createdAt, String metricsSnapshot) {}
+public record DiagnosisReportRow(long id, long batchId, Long planId, String status, String ruleVersion,
+                                 LocalDateTime createdAt, String metricsSnapshot, Long webBatchId) {}

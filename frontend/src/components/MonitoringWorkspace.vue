@@ -4,6 +4,7 @@ import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
 import { channelLabel } from '../collectionChannels.js'
 import DeviceCaptureWorkspace from './DeviceCaptureWorkspace.vue'
+import ChannelComparisonWorkspace from './ChannelComparisonWorkspace.vue'
 
 const props=defineProps({kind:String,role:String,config:Object})
 const brands=ref([])
@@ -14,6 +15,8 @@ const trends=ref([])
 const detail=ref(null)
 const options=ref({mode:'DISABLED',platforms:[]})
 const realChannels=ref([])
+const webBatches=ref([])
+const sameQuestionsBatch=ref('')
 const platformIds=ref([])
 const questionLimit=ref(1)
 const failures=ref([])
@@ -32,10 +35,10 @@ const isDiagnosis=computed(()=>props.kind==='diagnosis')
 const selectedBrand=computed(()=>brands.value.find(item=>String(item.id)===brand.value))
 const summary=computed(()=>detail.value?.metricsSnapshot ? JSON.parse(detail.value.metricsSnapshot) : [])
 const isApiReport=computed(()=>detail.value?.ruleVersion==='API-CAPTURE-V1')
-const invalidQuestionLimit=computed(()=>options.value.mode==='API' &&
+const invalidQuestionLimit=computed(()=>options.value.mode==='API' && !sameQuestionsBatch.value &&
   (!Number.isInteger(questionLimit.value) || questionLimit.value<1 || questionLimit.value>10))
 const statuses={SUCCEEDED:'成功',PARTIAL:'部分失败',FAILED:'失败'}
-const failureLabels={API_KEY_MISSING:'未配置平台密钥',API_TIMEOUT:'调用超时',API_EMPTY_ANSWER:'平台未返回回答',API_RESPONSE_ERROR:'连接或响应异常',API_ENDPOINT_INVALID:'端点配置无效',API_CONFIGURATION_INVALID:'接口配置无效',API_INTERRUPTED:'调用中断',API_HTTP_401:'鉴权失败',API_HTTP_429:'平台限流'}
+const failureLabels={API_KEY_MISSING:'未配置平台密钥',API_TIMEOUT:'调用超时',API_EMPTY_ANSWER:'平台未返回回答',API_RESPONSE_ERROR:'响应格式异常',API_NETWORK_ERROR:'连接异常',API_ENDPOINT_INVALID:'端点配置无效',API_CONFIGURATION_INVALID:'接口配置无效',API_INTERRUPTED:'调用中断',API_HTTP_401:'鉴权失败',API_HTTP_429:'平台限流',API_PLAN_PAUSED:'计划已暂停',API_BATCH_TIMEOUT:'达到批次时限'}
 const pct=value=>value===null || value===undefined ? '无样本' : value+'%'
 
 async function run(action) {
@@ -62,6 +65,7 @@ async function load(resetOptions=false){
     realChannels.value=availability.data
     platformIds.value=[]
     questionLimit.value=1
+    sameQuestionsBatch.value=''
   }
   const data=await Promise.all([
     request.get(base.value+'/reports',props.config),
@@ -88,6 +92,7 @@ async function open(id){
 function select(event){
   run(async()=>{
     brand.value=event.target.value
+    webBatches.value=[]
     detail.value=null
     evidence.value=[]
     gaps.value=[]
@@ -104,7 +109,8 @@ function diagnose(){
   run(async()=>{
     const response=await request.post(base.value+'/diagnoses',{
       platformIds:platformIds.value,
-      questionLimit:options.value.mode==='API' ? questionLimit.value : null,
+      questionLimit:options.value.mode==='API' && !sameQuestionsBatch.value ? questionLimit.value : null,
+      webBatchId:sameQuestionsBatch.value || null,
     },params.value)
     await load()
     await open(response.data.reportId)
@@ -182,13 +188,19 @@ onMounted(()=>run(async()=>{
       </ul>
     </details>
     <DeviceCaptureWorkspace :key="brand" :brand="brand" :channels="realChannels"
-      :admin="role === 'ENTERPRISE_ADMIN'" :config="config" />
+      :admin="role === 'ENTERPRISE_ADMIN'" :config="config" @batches-updated="webBatches = $event" />
     <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
       <legend>检测平台</legend>
       <label v-for="platform in options.platforms" :key="platform.id">
         <input v-model="platformIds" type="checkbox" :value="platform.id"> {{ platform.name }}
       </label>
-      <label v-if="options.mode==='API'">本轮题量
+      <label v-if="options.mode==='API' && webBatches.length">题集
+        <select v-model="sameQuestionsBatch">
+          <option value="">选取题量</option>
+          <option v-for="batch in webBatches" :key="batch.id" :value="batch.id">网页批次 {{ batch.id }} 的同题</option>
+        </select>
+      </label>
+      <label v-if="options.mode==='API' && !sameQuestionsBatch">本轮题量
         <input v-model.number="questionLimit" type="number" min="1" max="10" required>
       </label>
     </fieldset>
@@ -250,6 +262,8 @@ onMounted(()=>run(async()=>{
       </table>
       <p>真实回答已保存，指标待核验。</p>
       </div>
+      <ChannelComparisonWorkspace v-if="isApiReport" :key="brand + ':' + detail.id" :brand-id="brand"
+        :api-report="detail" :api-evidence="evidence" :web-batches="webBatches" :config="config" />
       <div v-else class="table-wrap"><table>
         <thead><tr><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th><th>事实准确率</th><th>引用有效率</th><th>诊断</th></tr></thead>
         <tbody><tr v-for="row in summary" :key="row.platform+row.layer">

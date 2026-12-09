@@ -25,8 +25,12 @@ public interface PlatformClient {
      * @param model 平台返回的模型版本，缺失时使用请求模型
      * @param citations 供应商返回的有效链接格式引用，缺失时为空列表
      * @param failure 标准失败编码，成功时为空
+     * @param retryAfterSeconds 供应商建议等待的秒数，未提供时为空
      */
-    record Response(String answer, String model, List<Citation> citations, String failure) {
+    record Response(String answer, String model, List<Citation> citations, String failure, Long retryAfterSeconds) {
+        public Response(String answer, String model, List<Citation> citations, String failure) {
+            this(answer, model, citations, failure, null);
+        }
         static Response failed(String failure) {
             return new Response(null, null, List.of(), failure);
         }

@@ -105,6 +105,10 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 
 企业管理员可从「AI 可见度诊断 → 网页采集与渠道结果」选择问题和已就绪的网页渠道创建批次。刷新即可查看状态、回答、引用和截图。本地功能验证使用模拟网页，真实账号、页面定位和 API 与网页同日对照安排在联调阶段。
 
+API 模式下可从诊断页选取「网页批次的同题」。生成的报告会保留网页批次关联，也可在 API 历史报告中手动选择网页批次对照。系统按相同平台、UTC 日期、题目 ID 和正文快照配对。未配对任务和失败记录仍可查看，四项指标使用双方均有回答且已核验的数据。
+
+API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_MS` 与 `GEO_API_RETRIES` 调整。自动重试覆盖限流、超时、网络错误及部分供应商 5xx。供应商要求等待超过 3 秒时，本批记录失败与原因。计划暂停后停止发起后续请求，重新启用后可执行下一轮。
+
 ### 真实 API 诊断联调
 
 在 IDEA 的后端运行配置或启动终端中设置 `GEO_REAL_API_ENABLED=true`，并设置所需的 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY`。密钥只保存在后端环境中。百炼 Key 如使用专属业务空间或其他地域，设置与 Key 匹配的 `DASHSCOPE_API_ENDPOINT`。DeepSeek 可用 `DEEPSEEK_API_ENDPOINT` 覆盖默认地址。端点配置使用完整 Chat Completions URL。模型可用 `DEEPSEEK_MODEL`、`DASHSCOPE_MODEL` 覆盖，默认分别为 `deepseek-flash`、`qwen-plus`。

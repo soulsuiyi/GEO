@@ -1,7 +1,12 @@
 package com.geomonitor.service.monitoring.collection;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -25,13 +30,18 @@ import static com.geomonitor.common.constants.MonitoringConstants.API_RULE_VERSI
 final class ApiCollectionStrategy implements CollectionStrategy {
     /** 小样本 API 联调的单批题量上限。 */
     private static final int MAX_QUESTIONS = 10;
+    private static final Set<String> RETRYABLE = Set.of("API_TIMEOUT", "API_NETWORK_ERROR", "API_HTTP_408",
+            "API_HTTP_429", "API_HTTP_500", "API_HTTP_502", "API_HTTP_503", "API_HTTP_504");
     private final Map<String, PlatformClient> clients;
     private final boolean enabled;
+    private final int retries;
 
-    ApiCollectionStrategy(List<PlatformClient> clients, @Value("${GEO_REAL_API_ENABLED:false}") boolean enabled) {
+    ApiCollectionStrategy(List<PlatformClient> clients, @Value("${GEO_REAL_API_ENABLED:false}") boolean enabled,
+                          @Value("${GEO_API_RETRIES:1}") int retries) {
         // 平台编码是唯一的路由键，重复注册会在启动时暴露配置错误。
         this.clients = clients.stream().collect(Collectors.toUnmodifiableMap(PlatformClient::platformCode, Function.identity()));
         this.enabled = enabled;
+        this.retries = Math.max(0, Math.min(3, retries));
     }
 
     @Override
@@ -59,10 +69,37 @@ final class ApiCollectionStrategy implements CollectionStrategy {
 
     @Override
     public CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question, List<MonitoringFactRow> facts) {
-        // 知识库事实及标准答案供本地核验，外部调用只接收问题正文。
-        var response = clients.get(channel.platformCode()).collect(question.questionText());
-        var citations = response.citations().stream().map(c -> new CollectionSample.Citation(c.url(), c.snippet())).toList();
-        return new CollectionSample(response.answer(), response.model(), citations, response.failure(), null);
+        return collect(channel, question, facts, () -> null);
+    }
+
+    @Override
+    public CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question,
+                                    List<MonitoringFactRow> facts, Supplier<String> stopReason) {
+        var attempts = new ArrayList<CollectionSample.Attempt>();
+        var client = clients.get(channel.platformCode());
+        for (int retry = 0; ; retry++) {
+            String stopped = stopReason.get();
+            if (stopped != null) {
+                return new CollectionSample(null, null, List.of(), stopped, null, attempts);
+            }
+            var started = LocalDateTime.now(ZoneOffset.UTC);
+            var response = client.collect(question.questionText());
+            attempts.add(new CollectionSample.Attempt(started, LocalDateTime.now(ZoneOffset.UTC), response.failure()));
+            if (response.failure() == null || !RETRYABLE.contains(response.failure()) || retry >= retries
+                    || (response.retryAfterSeconds() != null && response.retryAfterSeconds() > 3)) {
+                var citations = response.citations().stream()
+                        .map(c -> new CollectionSample.Citation(c.url(), c.snippet())).toList();
+                return new CollectionSample(response.answer(), response.model(), citations, response.failure(), null, attempts);
+            }
+            // 较长的 Retry-After 留到下一批处理，避免提前发送或长时间占用请求线程。
+            long delay = response.retryAfterSeconds() == null ? 250L * (1 << retry) : response.retryAfterSeconds() * 1000;
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return new CollectionSample(null, null, List.of(), "API_INTERRUPTED", null, attempts);
+            }
+        }
     }
 
     @Override

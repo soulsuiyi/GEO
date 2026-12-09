@@ -1,6 +1,7 @@
 package com.geomonitor.repository;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import com.geomonitor.entity.MonitoringGap;
 import com.geomonitor.entity.MonitoringPlan;
 import com.geomonitor.repository.projection.DiagnosisReportRow;
+import com.geomonitor.repository.projection.ChannelComparisonRow;
 import com.geomonitor.repository.projection.DueMonitoringPlanRow;
 import com.geomonitor.repository.projection.MonitoringChannelRow;
 import com.geomonitor.repository.projection.MonitoringFactRow;
@@ -33,7 +35,8 @@ public class MonitoringRepository {
 
     public List<DiagnosisReportRow> reports(long enterpriseId, long brandId) {
         return db.sql("""
-                SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot
+                SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot,
+                    CAST(b.platform_snapshot->>'$.webBatchId' AS UNSIGNED) AS web_batch_id
                 FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
                   AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
                 WHERE r.enterprise_id=? AND r.brand_id=? ORDER BY r.id DESC LIMIT 100
@@ -285,7 +288,8 @@ public class MonitoringRepository {
 
     public Optional<DiagnosisReportRow> report(long enterprise, long brand, long id) {
         return db.sql("""
-                SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot
+                SELECT r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot,
+                    CAST(b.platform_snapshot->>'$.webBatchId' AS UNSIGNED) AS web_batch_id
                 FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
                 AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
                 WHERE r.enterprise_id=? AND r.brand_id=? AND r.id=?
@@ -305,28 +309,61 @@ public class MonitoringRepository {
                 SELECT t.id AS task_id, p.name AS platform, c.source_layer, t.outcome_code AS failure_code
                 FROM monitor_task t JOIN platform_channel c ON c.id=t.channel_id
                 JOIN platform p ON p.id=c.platform_id
-                WHERE t.enterprise_id=? AND t.brand_id=? AND t.batch_id=? AND t.status='FAILED'
+                WHERE t.enterprise_id=? AND t.brand_id=? AND t.batch_id=? AND t.status IN ('FAILED','CANCELLED')
                 ORDER BY t.id
                 """).params(enterprise, brand, batch).query(MonitoringFailureRow.class).list();
     }
 
-    /** 记录本次调用的完成状态与首次尝试，失败时也保留失败编码和耗时。 */
+    /** 保留任务最终状态。每次实际 API 调用单独写入执行尝试。 */
     public long insertApiTask(long enterprise, long brand, long batch, long question, long channel,
-                              LocalDateTime started, LocalDateTime finished, String failure, long durationMs) {
-        String status = failure == null ? "SUCCEEDED" : "FAILED";
+                              LocalDateTime started, LocalDateTime finished, String failure, MonitoringQuestionRow questionSnapshot) {
+        String status = failure == null ? "SUCCEEDED" : "API_PLAN_PAUSED".equals(failure) ? "CANCELLED" : "FAILED";
         var key = new GeneratedKeyHolder();
         db.sql("""
                 INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,
                     status,started_at,completed_at,outcome_code,query_params)
-                VALUES (?,?,?,?,?,1,?,?,?,?,?,JSON_OBJECT('simulated',false))
-                """).params(enterprise, brand, batch, question, channel, started, status, started, finished,
-                        failure == null ? "API_SUCCEEDED" : failure).update(key, "id");
-        long task = key.getKey().longValue();
+                VALUES (?,?,?,?,?,1,?,?,?,?,?,JSON_OBJECT('simulated',false,'question',?,'category',?))
+                """).param(enterprise).param(brand).param(batch).param(question).param(channel).param(started)
+                .param(status).param(started).param(finished).param(failure == null ? "API_SUCCEEDED" : failure)
+                .param(questionSnapshot.questionText()).param(questionSnapshot.category()).update(key, "id");
+        return key.getKey().longValue();
+    }
+
+    public void insertApiAttempt(long task, int sequence, LocalDateTime started, LocalDateTime finished, String failure) {
         db.sql("""
                 INSERT INTO monitor_attempt(task_id,attempt_no,status,error_code,started_at,finished_at,duration_ms)
-                VALUES (?,1,?,?,?,?,?)
-                """).params(task, status, failure, started, finished, durationMs).update();
-        return task;
+                VALUES (?,?,?,?,?,?,?)
+                """).param(task).param(sequence).param(failure == null ? "SUCCEEDED" : "FAILED").param(failure)
+                .param(started).param(finished).param(Math.max(0, Duration.between(started, finished).toMillis())).update();
+    }
+
+    public boolean isPlanActive(long enterprise, long brand, long plan) {
+        return db.sql("""
+                SELECT EXISTS(SELECT 1 FROM monitor_plan WHERE enterprise_id=? AND brand_id=? AND id=? AND status='ACTIVE')
+                """).params(enterprise, brand, plan).query(Boolean.class).single();
+    }
+
+    /** 核验计数只包含已明确判定的事实和引用。 */
+    public List<ChannelComparisonRow> comparisonRows(long enterprise, long brand, long batch, String channel) {
+        return db.sql("""
+                SELECT t.question_id,COALESCE(r.question_snapshot,t.query_params->>'$.question') AS question,
+                    p.id AS platform_id,p.name AS platform,c.code AS channel,
+                    DATE(COALESCE(r.captured_at,t.scheduled_at)) AS day,t.status,t.outcome_code AS failure,
+                    r.id AS result_id,t.query_params->>'$.category' AS category,a.mentioned,a.recommended,
+                    (SELECT COUNT(*) FROM fact_check f WHERE f.assessment_id=a.id AND f.verdict IN ('CORRECT','INCORRECT')) AS facts,
+                    (SELECT COUNT(*) FROM fact_check f WHERE f.assessment_id=a.id AND f.verdict='CORRECT') AS correct,
+                    (SELECT COUNT(*) FROM monitor_citation m WHERE m.result_id=r.id AND m.verification_status IN ('VALID','INVALID')) AS citations,
+                    (SELECT COUNT(*) FROM monitor_citation m WHERE m.result_id=r.id AND m.verification_status='VALID') AS valid
+                FROM monitor_task t JOIN monitor_batch b ON b.id=t.batch_id
+                    AND b.enterprise_id=t.enterprise_id AND b.brand_id=t.brand_id
+                JOIN platform_channel c ON c.id=t.channel_id
+                JOIN platform p ON p.id=c.platform_id
+                LEFT JOIN monitor_result r ON r.task_id=t.id AND r.enterprise_id=t.enterprise_id AND r.brand_id=t.brand_id
+                LEFT JOIN result_assessment a ON a.id=(SELECT MAX(latest.id) FROM result_assessment latest WHERE latest.result_id=r.id)
+                WHERE t.enterprise_id=? AND t.brand_id=? AND t.batch_id=? AND c.code=?
+                    AND (c.code='API' OR b.platform_snapshot->>'$.mode'='REAL_DEVICE')
+                ORDER BY p.id,t.question_id,t.id
+                """).params(enterprise, brand, batch, channel).query(ChannelComparisonRow.class).list();
     }
 
     /** 保存外部回答和本地题目快照，调用方仅在采集成功后写入。 */
