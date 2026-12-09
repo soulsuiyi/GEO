@@ -188,7 +188,7 @@ onMounted(()=>run(async()=>{
       </ul>
     </details>
     <DeviceCaptureWorkspace :key="brand" :brand="brand" :channels="realChannels"
-      :admin="role === 'ENTERPRISE_ADMIN'" :config="config" @batches-updated="webBatches = $event" />
+      :admin="role === 'ENTERPRISE_ADMIN'" :config="config" @batches-updated="webBatches = $event.filter(batch => batch.web)" />
     <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
       <legend>检测平台</legend>
       <label v-for="platform in options.platforms" :key="platform.id">

@@ -1,9 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { deepSeekWeb } from './providers/deepseek-web.mjs'
+import { deepSeekAndroid } from './providers/deepseek-android.mjs'
 
 async function main() {
-  const adapter = deepSeekWeb(process.env)
+  const channel = process.env.GEO_AGENT_CHANNEL || 'WEB'
+  if (!['WEB', 'APP_ANDROID'].includes(channel)) throw new Error('采集进程暂未支持该渠道')
+  const adapter = channel === 'APP_ANDROID' ? await deepSeekAndroid(process.env) : deepSeekWeb(process.env)
   if (process.argv[2] === '--login') {
+    if (!adapter.login) throw new Error('请直接在 Android 设备上的 App 中完成登录')
     await adapter.login(process.argv[3])
     return
   }
@@ -22,6 +26,7 @@ async function main() {
 
   const base = new URL('/api/v1/device-agent/' + deviceId + '/', server)
   const capability = new URLSearchParams({ platformCode: adapter.platformCode, channelCode: adapter.channelCode })
+  if (adapter.sessionRef) capability.set('sessionRef', adapter.sessionRef)
   async function request(path, method, data) {
     const response = await fetch(new URL(path, base), {
       method,
@@ -40,18 +45,18 @@ async function main() {
     return response.json()
   }
 
-  // 优先处理登录验证。网页采集所需的定位配置齐备后，才领取问答任务。
+  // 优先处理登录验证，配置了渠道所需的控件后才领取问答任务。
   do {
     try {
       const probe = await request('login-probes/claim?' + capability, 'POST')
       if (probe) {
-        const outcome = await adapter.verify(probe.sessionRef)
+        const outcome = await adapter.verify(probe.sessionRef, probe.expiresAt)
         await request('login-probes/' + probe.sessionId + '/result', 'PUT', { probeToken: probe.probeToken, outcome })
         console.log('登录验证已记录', probe.sessionId, outcome)
       } else if (adapter.canCollect) {
         const task = await request('tasks/claim?' + capability, 'POST')
         if (task) {
-          const result = await adapter.collect(task.sessionRef, task.question)
+          const result = await adapter.collect(task.sessionRef, task.question, task.expiresAt)
           await request('tasks/' + task.taskId + '/result', 'PUT', { ...result, leaseToken: task.leaseToken })
           console.log('采集结果已记录', task.taskId, result.failure ?? 'SUCCEEDED')
         }

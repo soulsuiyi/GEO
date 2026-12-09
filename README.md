@@ -103,11 +103,28 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 | `GEO_WEB_ANSWER_TEXT_SELECTOR` | 可选，容器内的回答正文，用于排除操作按钮 |
 | `GEO_WEB_SEND_SELECTOR` | 可选，发送按钮。未设置时在输入框按 Enter |
 
-企业管理员可从「AI 可见度诊断 → 网页采集与渠道结果」选择问题和已就绪的网页渠道创建批次。刷新即可查看状态、回答、引用和截图。本地功能验证使用模拟网页，真实账号、页面定位和 API 与网页同日对照安排在联调阶段。
+企业管理员可从「AI 可见度诊断 → 真实端采集与渠道结果」选择问题和已就绪的网页或 Android 渠道创建批次。刷新即可查看状态、回答和可用证据。本地功能验证使用模拟网页或模拟 Appium，真实账号、控件定位和 API 与网页同日对照安排在联调阶段。
 
 API 模式下可从诊断页选取「网页批次的同题」。生成的报告会保留网页批次关联，也可在 API 历史报告中手动选择网页批次对照。系统按相同平台、UTC 日期、题目 ID 和正文快照配对。未配对任务和失败记录仍可查看，四项指标使用双方均有回答且已核验的数据。
 
 API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_MS` 与 `GEO_API_RETRIES` 调整。自动重试覆盖限流、超时、网络错误及部分供应商 5xx。供应商要求等待超过 3 秒时，本批记录失败与原因。计划暂停后停止发起后续请求，重新启用后可执行下一轮。
+
+### Android 采集进程
+
+在 `device-agent` 目录执行 `npm.cmd test` 可复跑模拟 Appium 验证，覆盖登录验证、完整回答、截图、设备断开和恢复。
+
+真实联调时，在管理员后台登记 Android 设备、签发凭据并绑定 DeepSeek Android 会话。采集机启动仅监听本机的 Appium 与 UiAutomator2，手机直接在 App 内完成登录。本机 JSON 配置包含以下字段，文件路径通过 `GEO_ANDROID_PROFILE` 指定。
+
+| 配置字段 | 内容 |
+| --- | --- |
+| `sessionRef`、`udid` | 后台绑定的会话标识与真实 Android 设备序列号 |
+| `appPackage`、`appActivity` | 已安装 App 的包名和启动 Activity。需要等待另一个 Activity 时可加 `appWaitActivity` |
+| `selectors.signedIn`、`selectors.loginRequired` | 已登录账号标记和登录或人工验证页控件 |
+| `selectors.newChat`、`selectors.composer`、`selectors.send` | 新对话、提问输入框和发送控件 |
+| `selectors.answer`、`selectors.answerReady` | 本轮回答容器和容器内仅在回答完成后可见的标记 |
+| `selectors.answerText` | 可选，容器内各段正文控件，按顺序读取 |
+
+每个控件使用 `{"using":"accessibility id","value":"控件标识"}` 格式，定位方式也可用 `id`、`xpath` 或 `-android uiautomator`。将 `GEO_AGENT_CHANNEL` 设为 `APP_ANDROID`，配置 `GEO_AGENT_DEVICE_ID`、`GEO_AGENT_TOKEN`、`GEO_AGENT_SERVER` 后执行 `npm.cmd start`。Appium 默认地址为 `http://127.0.0.1:4723`，可用 `GEO_APPIUM_SERVER` 覆盖。一个进程只读取本机配置所指定的 Android 会话。
 
 ### 真实 API 诊断联调
 

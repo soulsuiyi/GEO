@@ -61,14 +61,16 @@ public class DeviceAgentRepository {
                 """).params(enterprise, account, session).update() == 1;
     }
 
-    public Optional<DeviceLoginProbeRow> pendingProbe(long enterprise, long device, String platform, String channel) {
+    public Optional<DeviceLoginProbeRow> pendingProbe(long enterprise, long device, String platform,
+                                                      String channel, String sessionRef) {
         return db.sql(PROBE_FIELDS + PROBE_SESSIONS + """
                 AND s.probe_requested_at>=TIMESTAMPADD(MINUTE,-15,UTC_TIMESTAMP(6))
                 AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
                 AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
+                AND (:ref IS NULL OR s.session_ref=:ref)
                 ORDER BY s.probe_requested_at,s.id LIMIT 1
                 """).param("enterprise", enterprise).param("device", device).param("platform", platform)
-                .param("channel", channel)
+                .param("channel", channel).param("ref", sessionRef)
                 .query(DeviceLoginProbeRow.class).optional();
     }
 

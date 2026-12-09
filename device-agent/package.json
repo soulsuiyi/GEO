@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node src/agent.mjs",
-    "login": "node src/agent.mjs --login"
+    "login": "node src/agent.mjs --login",
+    "test": "node --test"
   },
   "dependencies": {
     "playwright": "1.62.1"

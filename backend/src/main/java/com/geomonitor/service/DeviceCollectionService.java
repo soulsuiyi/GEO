@@ -147,10 +147,10 @@ public class DeviceCollectionService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<DeviceCollectionLeaseResponse> claim(long device, String credential,
-                                                        String platformCode, String channelCode) {
+                                                        String platformCode, String channelCode, String sessionRef) {
         long enterprise = deviceAgents.lockDevice(device, credential);
         tasks.expire(enterprise, MAX_ATTEMPTS);
-        return tasks.candidate(enterprise, device, platformCode, channelCode).map(task -> {
+        return tasks.candidate(enterprise, device, platformCode, channelCode, sessionRef).map(task -> {
             String token = UUID.randomUUID().toString();
             var expires = tasks.claim(enterprise, device, task, token, LEASE_SECONDS);
             return new DeviceCollectionLeaseResponse(task.taskId(), task.batchId(), device, token, expires,

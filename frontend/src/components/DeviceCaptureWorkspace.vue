@@ -26,8 +26,8 @@ const outcomes = {
   LOGIN_REQUIRED: '登录失效', TEMPORARY_FAILURE: '暂时无法采集',
   PERMANENT_FAILURE: '本次采集失败', LEASE_EXPIRED: '设备执行超时',
 }
-const webChannels = computed(() => props.channels.filter(channel =>
-  channel.channelCode === 'WEB' && channel.platformCode === 'DEEPSEEK'))
+const deviceChannels = computed(() => props.channels.filter(channel =>
+  ['WEB', 'APP_ANDROID'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK'))
 const isReady = channel => ['VERIFIED', 'MANUAL_CONFIRMED'].includes(channel.status)
 const summaries = computed(() => {
   const groups = new Map()
@@ -116,12 +116,12 @@ onBeforeUnmount(() => {
 
 <template>
   <details class="device-collection">
-    <summary>网页采集与渠道结果</summary>
+    <summary>真实端采集与渠道结果</summary>
     <p v-if="error" role="alert">{{ error }}</p>
     <form v-if="admin" class="capture-form" @submit.prevent="submit">
       <fieldset :disabled="busy">
-        <legend>网页渠道</legend>
-        <label v-for="channel in webChannels" :key="channel.channelId">
+        <legend>采集渠道</legend>
+        <label v-for="channel in deviceChannels" :key="channel.channelId">
           <input v-model="selectedChannels" type="checkbox" :value="channel.channelId" :disabled="!isReady(channel)">
           {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}
           <small v-if="!isReady(channel)">待联调或无可用会话</small>
@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
         </select>
       </label>
       <ElButton type="primary" native-type="submit" :disabled="busy || !selectedChannels.length || !selectedQuestions.length">
-        创建网页采集批次
+        创建采集批次
       </ElButton>
     </form>
     <div class="capture-actions">
@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
         {{ batch.createdAt.replace('T', ' ') }} · {{ batch.total }} 条，成功 {{ batch.succeeded }}，失败 {{ batch.failed }}
       </li>
     </ul>
-    <p v-else>暂无网页采集批次。</p>
+    <p v-else>暂无真实端采集批次。</p>
     <section v-if="batchId">
       <h3>批次 {{ batchId }} 的渠道结果</h3>
       <ul>
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
           <a :href="citation.url" target="_blank" rel="noopener noreferrer">{{ citation.snippet || citation.url }}</a>
         </li>
       </ul>
-      <img v-if="image" :src="image" alt="本轮网页回答截图">
+      <img v-if="image" :src="image" alt="本轮采集的回答截图">
     </section>
   </details>
 </template>

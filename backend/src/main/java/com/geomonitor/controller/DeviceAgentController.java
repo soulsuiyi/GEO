@@ -57,8 +57,9 @@ public class DeviceAgentController {
     @PostMapping("/device-agent/{deviceId}/login-probes/claim")
     public ResponseEntity<DeviceLoginProbeResponse> claimLoginProbe(@PathVariable long deviceId,
             @RequestHeader(value = DEVICE_CREDENTIAL, required = false) String credential,
-            @RequestParam(required = false) String platformCode, @RequestParam(required = false) String channelCode) {
-        return devices.claimProbe(deviceId, credential, platformCode, channelCode)
+            @RequestParam(required = false) String platformCode, @RequestParam(required = false) String channelCode,
+            @RequestParam(required = false) String sessionRef) {
+        return devices.claimProbe(deviceId, credential, platformCode, channelCode, sessionRef)
                 .map(probe -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(probe))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
@@ -74,8 +75,9 @@ public class DeviceAgentController {
     @PostMapping("/device-agent/{deviceId}/tasks/claim")
     public ResponseEntity<DeviceCollectionLeaseResponse> claimTask(@PathVariable long deviceId,
             @RequestHeader(value = DEVICE_CREDENTIAL, required = false) String credential,
-            @RequestParam(required = false) String platformCode, @RequestParam(required = false) String channelCode) {
-        return collection.claim(deviceId, credential, platformCode, channelCode)
+            @RequestParam(required = false) String platformCode, @RequestParam(required = false) String channelCode,
+            @RequestParam(required = false) String sessionRef) {
+        return collection.claim(deviceId, credential, platformCode, channelCode, sessionRef)
                 .map(task -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(task))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }

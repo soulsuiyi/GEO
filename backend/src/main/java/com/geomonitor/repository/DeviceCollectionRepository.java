@@ -70,9 +70,11 @@ public class DeviceCollectionRepository {
     public List<DeviceBatchRow> batches(long enterprise, long brand) {
         return db.sql("""
                 SELECT b.id,b.created_at,COUNT(*) AS total,
-                    SUM(t.status='SUCCEEDED') AS succeeded,SUM(t.status='FAILED') AS failed
+                    SUM(t.status='SUCCEEDED') AS succeeded,SUM(t.status='FAILED') AS failed,
+                    MAX(c.code='WEB') AS web
                 FROM monitor_batch b JOIN monitor_task t ON t.batch_id=b.id
                     AND t.enterprise_id=b.enterprise_id AND t.brand_id=b.brand_id
+                JOIN platform_channel c ON c.id=t.channel_id
                 WHERE b.enterprise_id=? AND b.brand_id=? AND b.platform_snapshot->>'$.mode'='REAL_DEVICE'
                 GROUP BY b.id,b.created_at ORDER BY b.id DESC LIMIT 20
                 """).params(enterprise, brand).query(DeviceBatchRow.class).list();
@@ -127,7 +129,8 @@ public class DeviceCollectionRepository {
                 .params(enterprise, brand, result, key.getKey().longValue()).update();
     }
 
-    public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device, String platform, String channel) {
+    public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device, String platform,
+                                                     String channel, String sessionRef) {
         return db.sql("""
                 SELECT t.id AS task_id,t.batch_id,a.id AS account_id,s.id AS session_id,p.code AS platform_code,
                        c.code AS channel_code,s.session_ref,
@@ -140,9 +143,10 @@ public class DeviceCollectionRepository {
                  AND t.status IN ('PENDING','RETRY_WAIT','PAUSED')
                  AND COALESCE(t.next_retry_at,t.scheduled_at)<=UTC_TIMESTAMP(6)
                  AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
+                 AND (:ref IS NULL OR s.session_ref=:ref)
                 ORDER BY t.scheduled_at,t.id,s.id LIMIT 1
                 """).param("enterprise", enterprise).param("device", device).param("platform", platform)
-                .param("channel", channel)
+                .param("channel", channel).param("ref", sessionRef)
                 .query(DeviceTaskCandidateRow.class).optional();
     }
 

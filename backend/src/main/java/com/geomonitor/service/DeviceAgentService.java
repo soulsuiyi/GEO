@@ -76,9 +76,9 @@ public class DeviceAgentService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<DeviceLoginProbeResponse> claimProbe(long device, String credential,
-                                                        String platformCode, String channelCode) {
+                                                        String platformCode, String channelCode, String sessionRef) {
         long enterprise = lockDevice(device, credential);
-        return devices.pendingProbe(enterprise, device, platformCode, channelCode).map(item -> {
+        return devices.pendingProbe(enterprise, device, platformCode, channelCode, sessionRef).map(item -> {
             String token = UUID.randomUUID().toString();
             var expires = devices.claimProbe(enterprise, device, item.sessionId(), token);
             return new DeviceLoginProbeResponse(item.sessionId(), token, expires, item.platformCode(),
