@@ -243,8 +243,8 @@ body { margin: 0; color: #172238; background: #f5f7fb; font: 15px system-ui, san
 .login { max-width: 440px; margin: 10vh auto; padding: 30px; background: white; border: 1px solid #e0e7f1; border-radius: 14px; }
 h1 { margin: 0 0 18px; font-size: 25px; }
 label { display: grid; gap: 6px; margin-bottom: 14px; color: #324666; font-size: 14px; }
-input:not(.el-select__input) { min-height: 36px; padding: 7px 10px; border: 1px solid #c9d4e4; border-radius: 6px; color: #172238; background: white; font: inherit; }
-input:not(.el-select__input):focus, button:focus-visible { outline: 2px solid #3863d6; outline-offset: 2px; }
+input:not(.el-select__input, [type="checkbox"], [type="radio"]) { min-height: 36px; padding: 7px 10px; border: 1px solid #c9d4e4; border-radius: 6px; color: #172238; background: white; font: inherit; }
+input:not(.el-select__input):focus-visible, button:focus-visible { outline: 2px solid #3863d6; outline-offset: 2px; }
 .layout { display: grid; grid-template-columns: 206px minmax(0, 1fr); min-height: calc(100vh - 64px); }
 nav { background: #14203a; padding: 20px 14px; }
 nav button { text-align: left; width: 100%; padding: 11px 12px; border: 0; border-radius: 7px; margin: 3px 0; color: #dbe5f8; background: transparent; font: inherit; cursor: pointer; }

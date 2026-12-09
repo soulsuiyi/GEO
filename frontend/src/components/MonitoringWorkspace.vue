@@ -200,11 +200,14 @@ onMounted(()=>run(async()=>{
       :submitter="writer" :reviewer="captureReviewer" :config="config" @published="deviceCapture?.refreshBatches()" />
     <DeviceCaptureWorkspace ref="deviceCapture" :key="brand" :brand="brand" :channels="realChannels"
       :admin="role === 'ENTERPRISE_ADMIN'" :config="config" @batches-updated="webBatches = $event.filter(batch => batch.web)" />
-    <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
+    <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options choice-group" :disabled="busy">
       <legend>检测平台</legend>
-      <label v-for="platform in options.platforms" :key="platform.id">
-        <input v-model="platformIds" type="checkbox" :value="platform.id"> {{ platform.name }}
-      </label>
+      <div class="choice-list">
+        <label v-for="platform in options.platforms" :key="platform.id" class="choice-option">
+          <input v-model="platformIds" type="checkbox" :value="platform.id">
+          <span>{{ platform.name }}</span>
+        </label>
+      </div>
       <label v-if="options.mode==='API' && webBatches.length">题集
         <WorkspaceSelect v-model="sameQuestionsBatch" aria-label="网页同题批次">
           <ElOption value="" label="选取题量" />
@@ -219,11 +222,14 @@ onMounted(()=>run(async()=>{
       <label>计划名称<input v-model="form.name" maxlength="150" required></label>
       <label>间隔天数<input v-model.number="form.intervalDays" type="number" min="1" max="30" required></label>
       <p v-if="form.sourceReportId">沿用诊断报告中的题集与渠道。</p>
-      <fieldset v-else class="platform-options" :disabled="busy">
+      <fieldset v-else class="platform-options choice-group" :disabled="busy">
         <legend>检测平台</legend>
-        <label v-for="platform in options.platforms" :key="platform.id">
-          <input v-model="form.platformIds" type="checkbox" :value="platform.id"> {{ platform.name }}
-        </label>
+        <div class="choice-list">
+          <label v-for="platform in options.platforms" :key="platform.id" class="choice-option">
+            <input v-model="form.platformIds" type="checkbox" :value="platform.id">
+            <span>{{ platform.name }}</span>
+          </label>
+        </div>
         <label v-if="options.mode==='API'">本轮题量
           <input v-model.number="form.questionLimit" type="number" min="1" max="10" required>
         </label>
@@ -323,7 +329,8 @@ onMounted(()=>run(async()=>{
 .toolbar { margin-bottom: 16px; }
 h2 { font-size:17px; margin:16px 0 10px; }
 td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
-.platform-options { margin: 0 0 14px; padding: 8px 12px; border: 1px solid #d6deeb; }
-.platform-options label { display:inline-flex; gap:5px; margin-right:16px; align-items:center; }
+.platform-options { margin: 0 0 14px; }
+.platform-options:not(.choice-group) { padding: 8px 12px; border: 1px solid #d6deeb; }
+.platform-options > label { display:inline-flex; gap:5px; margin:8px 16px 0 0; align-items:center; }
 .platform-options input[type="number"] { width:5em; }
 </style>

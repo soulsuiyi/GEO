@@ -133,13 +133,16 @@ onBeforeUnmount(() => {
     <summary>真实端采集与渠道结果</summary>
     <p v-if="error" role="alert">{{ error }}</p>
     <form v-if="admin" class="capture-form workspace-toolbar" @submit.prevent="submit">
-      <fieldset :disabled="busy">
+      <fieldset class="choice-group" :disabled="busy">
         <legend>采集渠道</legend>
-        <label v-for="channel in deviceChannels" :key="channel.channelId">
-          <input v-model="selectedChannels" type="checkbox" :value="channel.channelId" :disabled="!isReady(channel)">
-          {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}
-          <small v-if="!isReady(channel)">待联调或无可用会话</small>
-        </label>
+        <div class="choice-list choice-list--stack">
+          <label v-for="channel in deviceChannels" :key="channel.channelId" class="choice-option">
+            <input v-model="selectedChannels" type="checkbox" :value="channel.channelId" :disabled="!isReady(channel)">
+            <span>{{ channel.platformName }} {{ channelLabel(channel.channelCode) }}
+              <small v-if="!isReady(channel)">待联调或无可用会话</small>
+            </span>
+          </label>
+        </div>
       </fieldset>
       <label class="toolbar-field">已确认问题
         <WorkspaceSelect v-model="selectedQuestions" multiple :disabled="busy" required aria-label="采集问题">
@@ -198,7 +201,6 @@ onBeforeUnmount(() => {
 <style scoped>
 .device-collection { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d6deeb; }
 .capture-form, .capture-actions { margin-top: 12px; }
-.capture-form fieldset label { display: flex; gap: 6px; }
 .capture-evidence { margin-top: 12px; }
 .capture-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture-evidence img { max-width: 100%; }
