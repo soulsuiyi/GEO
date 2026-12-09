@@ -1,6 +1,8 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { ElSelect } from 'element-plus'
+import 'element-plus/theme-chalk/el-popper.css'
+import 'element-plus/theme-chalk/el-scrollbar.css'
 import 'element-plus/theme-chalk/el-select.css'
 
 const props = defineProps({
@@ -24,10 +26,15 @@ function showRequired() {
   attemptedSubmit.value = true
   control.value?.focus()
 }
+
+function keepFocusOnTagRemoval(event) {
+  // 等关闭按钮完成点击后再由 ElSelect 恢复焦点，避免滚动让指针落到别处。
+  if (event.target.closest('.el-tag__close')) event.preventDefault()
+}
 </script>
 
 <template>
-  <div class="workspace-select" :class="{ 'is-required-invalid': invalid }">
+  <div class="workspace-select" :class="{ 'is-required-invalid': invalid }" @mousedown="keepFocusOnTagRemoval">
     <ElSelect
       ref="control"
       :model-value="modelValue"
@@ -39,6 +46,8 @@ function showRequired() {
       :filterable="filterable || multiple"
       :disabled="disabled"
       :empty-values="required ? [null, undefined, ''] : [null, undefined]"
+      :fallback-placements="['top-start', 'bottom-start']"
+      :offset="8"
       popper-class="workspace-select-menu"
       no-data-text="暂无选项"
       no-match-text="没有匹配的选项"
@@ -100,9 +109,21 @@ function showRequired() {
 .workspace-select-error { display: block; margin-top: 4px; color: #9b1c30; font-size: 12px; }
 
 :global(.workspace-select-menu.el-popper) {
+  --el-popper-bg-color-light: #fff;
+  max-width: calc(100vw - 24px);
   border: 1px solid #dbe4f1;
   border-radius: 10px;
+  background: #fff;
   box-shadow: 0 7px 24px #17223820;
+}
+
+:global(.workspace-select-menu .el-select-dropdown) {
+  max-width: calc(100vw - 26px);
+}
+
+:global(.workspace-select-menu .el-select-dropdown__wrap) {
+  max-height: min(260px, 40dvh);
+  overscroll-behavior: contain;
 }
 
 :global(.workspace-select-menu .el-select-dropdown__item) {
