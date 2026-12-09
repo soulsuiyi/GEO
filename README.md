@@ -57,6 +57,22 @@ mvn spring-boot:run
 
 默认连接 `127.0.0.1:3306/geo_monitor_dev`，要求 TLS。需要连接其他开发实例时，通过 `GEO_DB_URL` 覆盖连接地址。Redis 留待队列联调时接入。
 
+### Compose 本地模拟环境
+
+Compose 启动 MySQL 8.4.11、Redis 7.4.12、Spring Boot 和 Nginx 前端。默认入口为 `http://127.0.0.1:8088`。MySQL 和 Redis 使用独立数据卷，仅容器网络可访问。应用默认启用模拟采集，Redis 先提供基础设施并开启 AOF，采集任务仍由 MySQL 轮询。
+
+在安装 Docker 后，复制 `compose.env.example` 到 Git 忽略的 `.env.compose.local`，补齐本地数据库和管理员凭据。JWT 密钥填写至少 32 字节随机数据的 Base64 值。可在 PowerShell 执行 `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` 生成。首次管理员密码至少 12 字符。
+
+```powershell
+docker compose --env-file .env.compose.local config --quiet
+docker compose --env-file .env.compose.local up --build --wait
+Invoke-RestMethod http://127.0.0.1:8088/api/v1/health
+docker compose --env-file .env.compose.local exec redis redis-cli ping
+docker compose --env-file .env.compose.local restart backend
+```
+
+如果设置了自定义 `GEO_WEB_PORT`，健康检查使用相同端口。持续监测计划的到期轮询默认 60 秒，可用 `GEO_MONITORING_POLL_MS` 调整。创建、暂停、恢复以及手动触发计划会写入操作审计。生产 HTTPS、备份恢复、日志和告警留待正式部署验收。
+
 ### 首次登录与模拟联调
 
 在同一个后端终端，启动前额外设置以下环境变量。平台管理员只在库中没有平台管理员时创建。初始密码至少 12 个字符，创建后可从环境变量删除。

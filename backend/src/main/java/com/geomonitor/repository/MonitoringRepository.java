@@ -273,6 +273,7 @@ public class MonitoringRepository {
                 SELECT id,category,priority,question_text,standard_answer FROM question
                 WHERE enterprise_id=:enterprise AND brand_id=:brand AND status='ACTIVE' AND confirmed_at IS NOT NULL
                   AND id IN (:ids)
+                ORDER BY priority='CORE' DESC,id
                 """).param("enterprise", enterprise).param("brand", brand).param("ids", questionIds)
                 .query(MonitoringQuestionRow.class).list();
     }

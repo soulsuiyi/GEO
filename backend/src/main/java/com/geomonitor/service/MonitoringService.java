@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
@@ -33,6 +34,7 @@ import com.geomonitor.dto.CreateMonitoringPlanRequest;
 import com.geomonitor.entity.MonitoringGap;
 import com.geomonitor.entity.MonitoringPlan;
 import com.geomonitor.repository.MonitoringRepository;
+import com.geomonitor.repository.TenantRepository;
 import com.geomonitor.repository.projection.DiagnosisReportRow;
 import com.geomonitor.repository.projection.DueMonitoringPlanRow;
 import com.geomonitor.repository.projection.MonitoringChannelRow;
@@ -57,14 +59,17 @@ public class MonitoringService {
     private final MonitoringRepository repository;
     private final ObjectMapper json;
     private final BrandAccessService brandAccess;
+    private final TenantRepository tenants;
     private final List<CollectionStrategy> strategies;
     private final TransactionTemplate transaction;
 
     public MonitoringService(MonitoringRepository repository, ObjectMapper json, BrandAccessService brandAccess,
+                             TenantRepository tenants,
                              List<CollectionStrategy> strategies, PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.json = json;
         this.brandAccess = brandAccess;
+        this.tenants = tenants;
         this.strategies = List.copyOf(strategies);
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -183,7 +188,6 @@ public class MonitoringService {
             throw KnowledgeService.badRequest("执行间隔须为 1 至 30 天");
         }
         String name = AuthService.required(input.name(), 150, "请输入计划名称");
-        var questions = repository.questions(actor.enterpriseId(), brandId);
         var source = input.sourceReportId() == null ? null
                 : repository.report(actor.enterpriseId(), brandId, input.sourceReportId()).orElseThrow(KnowledgeService::notFound);
         // 由历史报告建计划时按原口径找回采集模式，避免受当前默认模式影响。
@@ -193,20 +197,25 @@ public class MonitoringService {
         List<Long> questionIds;
         List<Long> channelIds;
         if (source == null) {
-            questionIds = limitQuestions(strategy, questions, input.questionLimit()).stream().map(MonitoringQuestionRow::id).toList();
+            questionIds = limitQuestions(strategy, repository.questions(actor.enterpriseId(), brandId), input.questionLimit())
+                    .stream().map(MonitoringQuestionRow::id).toList();
             channelIds = selectChannels(strategy, input.platformIds()).stream().map(MonitoringChannelRow::id).toList();
         } else {
             if (!"READY".equals(source.status())) throw KnowledgeService.conflict("报告尚未完成");
             // 采集失败也会保留任务，继承报告时仍包含失败的渠道。
             var sourceQuestions = repository.batchQuestionIds(actor.enterpriseId(), brandId, source.batchId());
             channelIds = repository.batchChannelIds(actor.enterpriseId(), brandId, source.batchId());
-            questionIds = questions.stream().map(MonitoringQuestionRow::id).filter(sourceQuestions::contains).toList();
+            questionIds = sourceQuestions.isEmpty() ? List.of()
+                    : repository.selectedQuestions(actor.enterpriseId(), brandId, sourceQuestions)
+                            .stream().map(MonitoringQuestionRow::id).toList();
         }
         if (questionIds.isEmpty() || channelIds.isEmpty()) {
             throw KnowledgeService.conflict("没有仍启用的问题或渠道");
         }
-        return repository.insertPlan(actor.enterpriseId(), brandId, actor.userId(), name, input.sourceReportId(),
+        long planId = repository.insertPlan(actor.enterpriseId(), brandId, actor.userId(), name, input.sourceReportId(),
                 write(questionIds), write(channelIds), input.intervalDays(), now().plusDays(input.intervalDays()), strategy.mode());
+        auditPlan(actor, brandId, planId, "CREATE");
+        return planId;
     }
 
     @Transactional
@@ -216,17 +225,26 @@ public class MonitoringService {
         if (!EnumCodes.contains(status, MonitoringPlanStatus.values())) {
             throw KnowledgeService.badRequest("无效的计划状态");
         }
-        repository.plan(actor.enterpriseId(), brandId, id).orElseThrow(KnowledgeService::notFound);
+        var current = repository.plan(actor.enterpriseId(), brandId, id).orElseThrow(KnowledgeService::notFound);
+        if (status.equals(current.status())) return;
         repository.updatePlanStatus(actor.enterpriseId(), brandId, id, status);
+        auditPlan(actor, brandId, id, MonitoringPlanStatus.ACTIVE.name().equals(status) ? "RESUME" : "PAUSE");
     }
 
     public long runNow(Viewer actor, long brandId, long id) {
         LongSupplier execution = transaction.execute(status -> {
             brandAccess.requireEditor(actor);
             brandAccess.lockWritableBrand(actor, brandId);
-            return preparePlan(actor.enterpriseId(), brandId, id, actor.userId(), false);
+            var run = preparePlan(actor.enterpriseId(), brandId, id, actor.userId(), false);
+            // 审计记录手动启动已受理。各采集样本的成功或失败仍由任务与报告记录。
+            auditPlan(actor, brandId, id, "RUN");
+            return run;
         });
         return execution.getAsLong();
+    }
+
+    private void auditPlan(Viewer actor, long brand, long plan, String action) {
+        tenants.audit(actor.enterpriseId(), brand, actor.userId(), action, "MONITOR_PLAN", plan, UUID.randomUUID().toString());
     }
 
     public List<DueMonitoringPlanRow> duePlans() {
@@ -257,7 +275,9 @@ public class MonitoringService {
         }
         var questionIds = read(plan.questionIds());
         var channelIds = read(plan.channelIds());
-        var questions = repository.questions(enterprise, brand).stream().filter(q -> questionIds.contains(q.id())).toList();
+        // 按计划保存的题目 ID 读取，避免题库扩大后受普通候选列表的题量上限影响。
+        var questions = questionIds.isEmpty() ? List.<MonitoringQuestionRow>of()
+                : repository.selectedQuestions(enterprise, brand, questionIds);
         var channels = availableChannels(strategy).stream().filter(c -> channelIds.contains(c.id())).toList();
         if (questions.isEmpty() || channels.size() != channelIds.size()) {
             if (scheduled) {

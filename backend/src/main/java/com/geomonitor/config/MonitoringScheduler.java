@@ -20,7 +20,8 @@ public class MonitoringScheduler {
         this.monitoring=monitoring;
     }
 
-    @Scheduled(fixedDelayString="${geo.simulation.poll-ms:60000}")
+    /** API 和模拟计划共用轮询周期，旧开发配置继续生效。 */
+    @Scheduled(fixedDelayString = "${geo.monitoring.poll-ms:${geo.simulation.poll-ms:60000}}")
     public void runDuePlans() {
         for (var plan : monitoring.duePlans()) {
             try {
