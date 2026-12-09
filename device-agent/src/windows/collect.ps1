@@ -89,19 +89,20 @@ function Invoke-Collection($inputData) {
     $deadline = [DateTime]::UtcNow.AddMilliseconds([int]$inputData.timeoutMs)
     $window = Find-TargetWindow $config
     if (!$window) {
-        if ($inputData.mode -eq 'verify') { return @{ outcome = 'CHECK_FAILED' } }
-        return @{ failure = 'TEMPORARY_FAILURE' }
+        if ($inputData.mode -eq 'verify') { return @{ outcome = 'CHECK_FAILED'; diagnostic = 'CLIENT_UNAVAILABLE' } }
+        return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'CLIENT_UNAVAILABLE' }
     }
     $loginUntil = [DateTime]::UtcNow.AddSeconds(10)
     if ($deadline -lt $loginUntil) { $loginUntil = $deadline }
     $state = Get-LoginState $window $selectors $loginUntil
     if ($inputData.mode -eq 'verify') { return @{ outcome = $state } }
     if ($state -eq 'LOGIN_REQUIRED') { return @{ failure = $state } }
-    if ($state -ne 'VERIFIED' -or [DateTime]::UtcNow -ge $deadline) { return @{ failure = 'TEMPORARY_FAILURE' } }
+    if ($state -ne 'VERIFIED') { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'CONTROL_NOT_FOUND' } }
+    if ([DateTime]::UtcNow -ge $deadline) { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'LEASE_EXPIRED' } }
 
     $newChat = Find-Visible $window $selectors.newChat
-    if (!$newChat) { return @{ failure = 'TEMPORARY_FAILURE' } }
-    if (!(Invoke-Control $newChat)) { return @{ failure = 'PERMANENT_FAILURE' } }
+    if (!$newChat) { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'CONTROL_NOT_FOUND' } }
+    if (!(Invoke-Control $newChat)) { return @{ failure = 'PERMANENT_FAILURE'; diagnostic = 'CONTROL_UNSUPPORTED' } }
     # Wait for the previous conversation to disappear before submitting a new question.
     $composer = $null
     $composeUntil = [DateTime]::UtcNow.AddSeconds(8)
@@ -112,8 +113,9 @@ function Invoke-Collection($inputData) {
         $composer = $null
         Start-Sleep -Milliseconds 250
     }
-    if (!$composer -or [DateTime]::UtcNow -ge $deadline) { return @{ failure = 'TEMPORARY_FAILURE' } }
-    if (!(Set-ComposerText $composer ([string]$inputData.question))) { return @{ failure = 'PERMANENT_FAILURE' } }
+    if ([DateTime]::UtcNow -ge $deadline) { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'LEASE_EXPIRED' } }
+    if (!$composer) { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'CONTROL_NOT_FOUND' } }
+    if (!(Set-ComposerText $composer ([string]$inputData.question))) { return @{ failure = 'PERMANENT_FAILURE'; diagnostic = 'CONTROL_UNSUPPORTED' } }
     $sendUntil = [DateTime]::UtcNow.AddSeconds(5)
     $send = $null
     while ([DateTime]::UtcNow -lt $sendUntil -and [DateTime]::UtcNow -lt $deadline) {
@@ -123,8 +125,9 @@ function Invoke-Collection($inputData) {
         $send = $null
         Start-Sleep -Milliseconds 250
     }
-    if (!$send -or [DateTime]::UtcNow -ge $deadline) { return @{ failure = 'TEMPORARY_FAILURE' } }
-    if (!(Invoke-Control $send)) { return @{ failure = 'PERMANENT_FAILURE' } }
+    if ([DateTime]::UtcNow -ge $deadline) { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'LEASE_EXPIRED' } }
+    if (!$send) { return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'CONTROL_NOT_FOUND' } }
+    if (!(Invoke-Control $send)) { return @{ failure = 'PERMANENT_FAILURE'; diagnostic = 'CONTROL_UNSUPPORTED' } }
 
     while ([DateTime]::UtcNow -lt $deadline) {
         if (Find-Visible $window $selectors.loginRequired) { return @{ failure = 'LOGIN_REQUIRED' } }
@@ -134,7 +137,7 @@ function Invoke-Collection($inputData) {
                 $body = if ($selectors.answerText) { Find-Visible $answer $selectors.answerText } else { $answer }
                 if ($body) {
                     $text = [string](Read-ControlText $body)
-                    if ($text.Length -gt 200000) { return @{ failure = 'PERMANENT_FAILURE' } }
+                    if ($text.Length -gt 200000) { return @{ failure = 'PERMANENT_FAILURE'; diagnostic = 'ANSWER_INVALID' } }
                     if ($text.Trim()) { return @{ answer = $text.Trim() } }
                 }
             }
@@ -143,7 +146,7 @@ function Invoke-Collection($inputData) {
         }
         Start-Sleep -Milliseconds 300
     }
-    return @{ failure = 'TEMPORARY_FAILURE' }
+    return @{ failure = 'TEMPORARY_FAILURE'; diagnostic = 'ANSWER_TIMEOUT' }
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }
@@ -153,6 +156,6 @@ try {
     $result = Invoke-Collection $inputData
     [Console]::WriteLine(($result | ConvertTo-Json -Compress))
 } catch {
-    if ($inputData.mode -eq 'verify') { [Console]::WriteLine('{"outcome":"CHECK_FAILED"}') }
-    else { [Console]::WriteLine('{"failure":"TEMPORARY_FAILURE"}') }
+    if ($inputData.mode -eq 'verify') { [Console]::WriteLine('{"outcome":"CHECK_FAILED","diagnostic":"CONTROL_NOT_FOUND"}') }
+    else { [Console]::WriteLine('{"failure":"TEMPORARY_FAILURE","diagnostic":"CONTROL_NOT_FOUND"}') }
 }

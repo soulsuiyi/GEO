@@ -16,10 +16,7 @@ import com.geomonitor.common.enums.CollectionLoginStatus;
 import com.geomonitor.common.enums.EnterpriseRole;
 import com.geomonitor.common.enums.EnumCodes;
 import com.geomonitor.common.enums.RecordStatus;
-import com.geomonitor.dto.CollectionAccountDetailResponse;
 import com.geomonitor.dto.CollectionAccountRequest;
-import com.geomonitor.dto.CollectionAccountSummaryResponse;
-import com.geomonitor.dto.CollectionChannelAvailabilityResponse;
 import com.geomonitor.dto.CollectionDeviceRequest;
 import com.geomonitor.dto.CollectionSessionRequest;
 import com.geomonitor.entity.CollectionAccount;
@@ -27,6 +24,8 @@ import com.geomonitor.entity.CollectionAccountBrand;
 import com.geomonitor.entity.CollectionAccountSession;
 import com.geomonitor.repository.CollectionAccountRepository;
 import com.geomonitor.repository.TenantRepository;
+import com.geomonitor.repository.projection.CollectionAttemptRow;
+import com.geomonitor.repository.projection.CollectionChannelAvailabilityRow;
 import com.geomonitor.repository.projection.CollectionChannelRow;
 import com.geomonitor.repository.projection.CollectionDeviceRow;
 import com.geomonitor.service.AuthService.Viewer;
@@ -46,22 +45,22 @@ public class CollectionAccountService {
     }
 
     @Transactional(readOnly = true)
-    public List<CollectionAccountSummaryResponse> accounts(Viewer actor) {
+    public List<AccountSummary> accounts(Viewer actor) {
         long enterprise = requireAdmin(actor);
         var grants = repository.grants(enterprise).stream()
                 .collect(Collectors.groupingBy(CollectionAccountBrand::accountId));
         var sessions = repository.confirmedSessions(enterprise).stream()
                 .collect(Collectors.groupingBy(CollectionAccountSession::accountId));
-        return repository.accounts(enterprise).stream().map(account -> new CollectionAccountSummaryResponse(
+        return repository.accounts(enterprise).stream().map(account -> new AccountSummary(
                 account,
                 grants.getOrDefault(account.id(), List.of()).stream().map(CollectionAccountBrand::brandId).toList(),
                 sessions.getOrDefault(account.id(), List.of()).stream()
                         .map(CollectionAccountSession::channelId).distinct().toList())).toList();
     }
 
-    public CollectionAccountDetailResponse detail(Viewer actor, long id) {
+    public AccountDetail detail(Viewer actor, long id) {
         long enterprise = requireAdmin(actor);
-        return new CollectionAccountDetailResponse(account(enterprise, id), repository.brandIds(enterprise, id),
+        return new AccountDetail(account(enterprise, id), repository.brandIds(enterprise, id),
                 repository.sessions(enterprise, id), repository.attempts(enterprise, id));
     }
 
@@ -175,10 +174,17 @@ public class CollectionAccountService {
         audit(actor, null, "UNBIND", "COLLECTION_SESSION", sessionId);
     }
 
-    public List<CollectionChannelAvailabilityResponse> availability(Viewer actor, long brandId) {
+    public List<CollectionChannelAvailabilityRow> availability(Viewer actor, long brandId) {
         brands.requireBrand(actor, brandId);
         return repository.availability(actor.enterpriseId(), brandId);
     }
+
+    /** 账号列表的品牌授权与已确认渠道摘要。 */
+    public record AccountSummary(CollectionAccount account, List<Long> brandIds, List<Long> confirmedChannelIds) {}
+
+    /** 企业管理员可回查的账号详情与最近采集记录。 */
+    public record AccountDetail(CollectionAccount account, List<Long> brandIds, List<CollectionAccountSession> sessions,
+                                List<CollectionAttemptRow> attempts) {}
 
     private long requireAdmin(Viewer actor) {
         if (actor.enterpriseId() == null || !EnterpriseRole.ENTERPRISE_ADMIN.name().equals(actor.role())) {

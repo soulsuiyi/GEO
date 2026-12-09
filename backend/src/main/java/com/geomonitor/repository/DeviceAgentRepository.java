@@ -97,12 +97,12 @@ public class DeviceAgentRepository {
                 .param("token", token).query(DeviceLoginProbeRow.class).optional();
     }
 
-    public void failProbe(long enterprise, long session) {
+    public void failProbe(long enterprise, long session, String diagnostic) {
         db.sql("""
-                UPDATE collection_account_session SET last_failure_code='CHECK_FAILED',
+                UPDATE collection_account_session SET last_failure_code=?,
                     probe_requested_at=NULL,probe_token=NULL
                 WHERE enterprise_id=? AND id=?
-                """).params(enterprise, session).update();
+                """).params(diagnostic, enterprise, session).update();
     }
 
     public void releaseDevice(long enterprise, long device, String token) {

@@ -3,6 +3,7 @@ import { deepSeekWeb } from './providers/deepseek-web.mjs'
 import { deepSeekAndroid } from './providers/deepseek-android.mjs'
 import { windowsDesktop } from './providers/windows-desktop.mjs'
 
+// 适配器以服务端 UTC expiresAt 为硬截止，并预留回写时间。诊断只返回标准代码。
 const adapters = {
   WEB: deepSeekWeb,
   APP_ANDROID: deepSeekAndroid,
@@ -57,15 +58,16 @@ async function main() {
     try {
       const probe = await request('login-probes/claim?' + capability, 'POST')
       if (probe) {
-        const outcome = await adapter.verify(probe.sessionRef, probe.expiresAt)
-        await request('login-probes/' + probe.sessionId + '/result', 'PUT', { probeToken: probe.probeToken, outcome })
-        console.log('登录验证已记录', probe.sessionId, outcome)
+        const verification = await adapter.verify(probe.sessionRef, probe.expiresAt)
+        const result = typeof verification === 'string' ? { outcome: verification } : verification
+        await request('login-probes/' + probe.sessionId + '/result', 'PUT', { probeToken: probe.probeToken, ...result })
+        console.log('登录验证已记录', probe.sessionId, result.outcome, result.diagnostic ?? '')
       } else if (adapter.canCollect) {
         const task = await request('tasks/claim?' + capability, 'POST')
         if (task) {
           const result = await adapter.collect(task.sessionRef, task.question, task.expiresAt)
           await request('tasks/' + task.taskId + '/result', 'PUT', { ...result, leaseToken: task.leaseToken })
-          console.log('采集结果已记录', task.taskId, result.failure ?? 'SUCCEEDED')
+          console.log('采集结果已记录', task.taskId, result.failure ?? 'SUCCEEDED', result.diagnostic ?? '')
         }
       }
     } catch (error) {

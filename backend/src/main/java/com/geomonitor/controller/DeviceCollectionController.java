@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.*;
 
 import com.geomonitor.dto.DeviceCollectionBatchRequest;
 import com.geomonitor.dto.DeviceCaptureResultResponse;
-import com.geomonitor.repository.projection.DeviceBatchRow;
-import com.geomonitor.repository.projection.DeviceBatchTaskRow;
+import com.geomonitor.dto.DeviceBatchResponse;
+import com.geomonitor.dto.DeviceBatchTaskResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.DeviceCollectionService;
 
@@ -37,20 +37,21 @@ public class DeviceCollectionController {
     }
 
     @GetMapping("/brands/{brandId}/device-collection-batches/{batchId}")
-    public List<DeviceBatchTaskRow> batch(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+    public List<DeviceBatchTaskResponse> batch(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
                                          @PathVariable long batchId) {
-        return collection.batch(auth.current(jwt), brandId, batchId);
+        return collection.batch(auth.current(jwt), brandId, batchId).stream().map(DeviceBatchTaskResponse::from).toList();
     }
 
     @GetMapping("/brands/{brandId}/device-collection-batches")
-    public List<DeviceBatchRow> batches(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
-        return collection.batches(auth.current(jwt), brandId);
+    public List<DeviceBatchResponse> batches(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return collection.batches(auth.current(jwt), brandId).stream().map(DeviceBatchResponse::from).toList();
     }
 
     @GetMapping("/brands/{brandId}/device-collection-batches/{batchId}/results/{resultId}")
     public DeviceCaptureResultResponse result(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
                                       @PathVariable long batchId, @PathVariable long resultId) {
-        return collection.result(auth.current(jwt), brandId, batchId, resultId);
+        var captured = collection.result(auth.current(jwt), brandId, batchId, resultId);
+        return DeviceCaptureResultResponse.from(captured.answer(), captured.citations(), captured.screenshot());
     }
 
     @GetMapping(value = "/brands/{brandId}/device-collection-batches/{batchId}/results/{resultId}/screenshot",

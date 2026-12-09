@@ -100,7 +100,8 @@ public class DeviceAgentService {
                     CollectionLoginStatus.VERIFIED.name(), null, true);
             case LOGIN_REQUIRED -> accounts.updateLogin(enterprise, probe.accountId(), session,
                     CollectionLoginStatus.REAUTH_REQUIRED.name(), DeviceLoginProbeOutcome.LOGIN_REQUIRED.name(), false);
-            case CHECK_FAILED -> devices.failProbe(enterprise, session);
+            case CHECK_FAILED -> devices.failProbe(enterprise, session,
+                    input.diagnostic() == null ? DeviceLoginProbeOutcome.CHECK_FAILED.name() : input.diagnostic().name());
         }
         devices.releaseDevice(enterprise, device, token);
     }

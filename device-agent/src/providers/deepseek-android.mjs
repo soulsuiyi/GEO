@@ -55,17 +55,21 @@ export async function deepSeekAndroid(env) {
   }
 
   async function duringLease(ref, expiresAt, failed, perform) {
-    if (ref !== sessionRef) return failed
+    if (ref !== sessionRef) return failed('SESSION_MISMATCH')
     const leaseEnd = Date.parse(expiresAt ? expiresAt + 'Z' : '')
-    if (!Number.isFinite(leaseEnd)) return failed
+    if (!Number.isFinite(leaseEnd)) return failed('LEASE_EXPIRED')
     // 留出关闭 Appium 会话和回写结果的时间，过期后停止发设备命令。
     const deadline = leaseEnd - 8_000
+    if (deadline <= Date.now()) return failed('LEASE_EXPIRED')
     let session
     try {
       session = await driver.open(capabilities, deadline)
       return await perform(session, deadline)
-    } catch {
-      return failed
+    } catch (error) {
+      if (Date.now() >= deadline) return failed('LEASE_EXPIRED')
+      if (!session || error.diagnostic === 'DEVICE_DISCONNECTED') return failed('DEVICE_DISCONNECTED')
+      if (error.diagnostic === 'CONTROL_UNSUPPORTED') return failed('CONTROL_UNSUPPORTED')
+      return failed('CONTROL_NOT_FOUND')
     } finally {
       await session?.close().catch(() => {})
     }
@@ -89,15 +93,18 @@ export async function deepSeekAndroid(env) {
     canCollect: COLLECTION_SELECTORS.every(key => selectors[key]),
 
     verify(ref, expiresAt) {
-      return duringLease(ref, expiresAt, 'CHECK_FAILED', (session, deadline) =>
-        loginState(session, Math.min(deadline, Date.now() + 10_000)))
+      const failed = diagnostic => ({ outcome: 'CHECK_FAILED', diagnostic })
+      return duringLease(ref, expiresAt, failed, async (session, deadline) => {
+        const outcome = await loginState(session, Math.min(deadline, Date.now() + 10_000))
+        return outcome === 'CHECK_FAILED' ? failed('CONTROL_NOT_FOUND') : { outcome }
+      })
     },
 
     collect(ref, question, expiresAt) {
-      const failed = { failure: 'TEMPORARY_FAILURE' }
+      const failed = diagnostic => ({ failure: 'TEMPORARY_FAILURE', diagnostic })
       return duringLease(ref, expiresAt, failed, async (session, deadline) => {
         const signIn = await loginState(session, Math.min(deadline, Date.now() + 10_000))
-        if (signIn !== 'VERIFIED') return signIn === 'LOGIN_REQUIRED' ? { failure: signIn } : failed
+        if (signIn !== 'VERIFIED') return signIn === 'LOGIN_REQUIRED' ? { failure: signIn } : failed('CONTROL_NOT_FOUND')
         const newChat = await waitFor(session, selectors.newChat, Math.min(deadline, Date.now() + 8_000))
         if (!newChat) return { failure: 'LOGIN_REQUIRED' }
         await session.click(newChat)
@@ -136,7 +143,7 @@ export async function deepSeekAndroid(env) {
       }
       await sleep(350)
     }
-    return failed
+    return failed('ANSWER_TIMEOUT')
   }
 }
 

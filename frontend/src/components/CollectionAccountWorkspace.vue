@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
-import { channelLabel } from '../collectionChannels.js'
+import { captureDiagnosticLabel, channelLabel } from '../collectionChannels.js'
 
 const props = defineProps({ config: { type: Object, required: true } })
 const base = '/collection-accounts'
@@ -262,7 +262,7 @@ onMounted(() => run(async () => {
             <td><ElTag>{{ loginLabels[s.loginStatus] ?? s.loginStatus }}</ElTag>
               <small v-if="s.probeRequestedAt"> · {{ s.probeRequestedAt.replace('T', ' ') }} UTC 已申请验证</small>
             </td>
-            <td>{{ s.verifiedAt?.replace('T', ' ') || '—' }}</td><td>{{ s.lastFailureCode || '—' }}</td>
+            <td>{{ s.verifiedAt?.replace('T', ' ') || '—' }}</td><td>{{ captureDiagnosticLabel(s.lastFailureCode) || '—' }}</td>
             <td><ElButton link type="primary" :disabled="busy" @click="requestProbe(s)">设备验证</ElButton>
               <ElButton link :disabled="busy" @click="sessionAction(s, 'manual-confirmation')">人工确认登录</ElButton>
               <ElButton link :disabled="busy" @click="sessionAction(s, 'reauthorization')">标记需重新授权</ElButton>
@@ -290,7 +290,9 @@ onMounted(() => run(async () => {
         <thead><tr><th>批次 / 任务</th><th>品牌</th><th>渠道</th><th>设备</th><th>状态</th><th>失败代码</th><th>开始时间</th></tr></thead>
         <tbody><tr v-for="a in detail.attempts" :key="a.id">
           <td>{{ a.batchId }} / {{ a.taskId }}</td><td>{{ a.brandName }}</td><td>{{ channelLabel(a.channelCode) }}</td>
-          <td>{{ a.deviceCode }}</td><td>{{ a.status }}</td><td>{{ a.errorCode || '—' }}</td><td>{{ a.startedAt?.replace('T', ' ') }}</td>
+          <td>{{ a.deviceCode }}</td><td>{{ a.status }}</td>
+          <td>{{ a.errorCode || '—' }}<small v-if="a.diagnosticCode"> · {{ captureDiagnosticLabel(a.diagnosticCode) }}</small></td>
+          <td>{{ a.startedAt?.replace('T', ' ') }}</td>
         </tr></tbody>
       </table>
       <p v-else>暂无采集记录</p>

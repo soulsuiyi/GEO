@@ -11,13 +11,13 @@ import org.springframework.web.bind.annotation.*;
 import com.geomonitor.common.enums.CollectionLoginStatus;
 import com.geomonitor.dto.CollectionAccountDetailResponse;
 import com.geomonitor.dto.CollectionAccountRequest;
+import com.geomonitor.dto.CollectionAccountResponse;
 import com.geomonitor.dto.CollectionAccountSummaryResponse;
 import com.geomonitor.dto.CollectionChannelAvailabilityResponse;
+import com.geomonitor.dto.CollectionChannelResponse;
 import com.geomonitor.dto.CollectionDeviceRequest;
+import com.geomonitor.dto.CollectionDeviceResponse;
 import com.geomonitor.dto.CollectionSessionRequest;
-import com.geomonitor.entity.CollectionAccount;
-import com.geomonitor.repository.projection.CollectionChannelRow;
-import com.geomonitor.repository.projection.CollectionDeviceRow;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.CollectionAccountService;
 
@@ -35,34 +35,37 @@ public class CollectionAccountController {
 
     @GetMapping("/collection-accounts")
     public List<CollectionAccountSummaryResponse> list(@AuthenticationPrincipal Jwt jwt) {
-        return accounts.accounts(auth.current(jwt));
+        return accounts.accounts(auth.current(jwt)).stream()
+                .map(summary -> CollectionAccountSummaryResponse.from(summary.account(), summary.brandIds(),
+                        summary.confirmedChannelIds())).toList();
     }
 
     @GetMapping("/collection-accounts/{id}")
     public CollectionAccountDetailResponse detail(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
-        return accounts.detail(auth.current(jwt), id);
+        var detail = accounts.detail(auth.current(jwt), id);
+        return CollectionAccountDetailResponse.from(detail.account(), detail.brandIds(), detail.sessions(), detail.attempts());
     }
 
     @PostMapping("/collection-accounts")
     @ResponseStatus(HttpStatus.CREATED)
-    public CollectionAccount create(@AuthenticationPrincipal Jwt jwt, @RequestBody CollectionAccountRequest input) {
-        return accounts.create(auth.current(jwt), input);
+    public CollectionAccountResponse create(@AuthenticationPrincipal Jwt jwt, @RequestBody CollectionAccountRequest input) {
+        return CollectionAccountResponse.from(accounts.create(auth.current(jwt), input));
     }
 
     @PatchMapping("/collection-accounts/{id}")
-    public CollectionAccount update(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
+    public CollectionAccountResponse update(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
                                     @RequestBody CollectionAccountRequest input) {
-        return accounts.update(auth.current(jwt), id, input);
+        return CollectionAccountResponse.from(accounts.update(auth.current(jwt), id, input));
     }
 
     @GetMapping("/collection-channels")
-    public List<CollectionChannelRow> channels(@AuthenticationPrincipal Jwt jwt) {
-        return accounts.channels(auth.current(jwt));
+    public List<CollectionChannelResponse> channels(@AuthenticationPrincipal Jwt jwt) {
+        return accounts.channels(auth.current(jwt)).stream().map(CollectionChannelResponse::from).toList();
     }
 
     @GetMapping("/collection-devices")
-    public List<CollectionDeviceRow> devices(@AuthenticationPrincipal Jwt jwt) {
-        return accounts.devices(auth.current(jwt));
+    public List<CollectionDeviceResponse> devices(@AuthenticationPrincipal Jwt jwt) {
+        return accounts.devices(auth.current(jwt)).stream().map(CollectionDeviceResponse::from).toList();
     }
 
     @PostMapping("/collection-devices")
@@ -111,6 +114,7 @@ public class CollectionAccountController {
     @GetMapping("/brands/{brandId}/collection-channel-availability")
     public List<CollectionChannelAvailabilityResponse> availability(@AuthenticationPrincipal Jwt jwt,
                                                                     @PathVariable long brandId) {
-        return accounts.availability(auth.current(jwt), brandId);
+        return accounts.availability(auth.current(jwt), brandId).stream()
+                .map(CollectionChannelAvailabilityResponse::from).toList();
     }
 }

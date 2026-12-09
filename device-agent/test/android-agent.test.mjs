@@ -128,10 +128,13 @@ test('Android 设备进程只领取绑定会话，处理登录、完整回答、
   assert.equal(closed, 1)
   assert.deepEqual(await run('login'), { leaseToken: 'lease', failure: 'LOGIN_REQUIRED' })
   assert.equal(sent, false)
-  assert.deepEqual(await run('disconnected'), { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE' })
-  assert.deepEqual(await run('wrong-session'), { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE' })
+  assert.deepEqual(await run('disconnected'),
+    { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE', diagnostic: 'DEVICE_DISCONNECTED' })
+  assert.deepEqual(await run('wrong-session'),
+    { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE', diagnostic: 'SESSION_MISMATCH' })
   assert.equal(opened, 0)
-  assert.deepEqual(await run('expired'), { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE' })
+  assert.deepEqual(await run('expired'),
+    { leaseToken: 'lease', failure: 'TEMPORARY_FAILURE', diagnostic: 'LEASE_EXPIRED' })
   assert.equal(opened, 0)
   assert.deepEqual(await run('recovered'), { leaseToken: 'lease', answer: '第一段\n第二段', screenshotPng: png })
   assert.equal(typed, '安卓采集问题？')

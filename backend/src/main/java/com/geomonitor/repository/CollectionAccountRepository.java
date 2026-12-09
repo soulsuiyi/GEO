@@ -8,17 +8,23 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
-import com.geomonitor.dto.CollectionChannelAvailabilityResponse;
 import com.geomonitor.entity.CollectionAccount;
 import com.geomonitor.entity.CollectionAccountBrand;
 import com.geomonitor.entity.CollectionAccountSession;
 import com.geomonitor.repository.projection.CollectionAttemptRow;
+import com.geomonitor.repository.projection.CollectionChannelAvailabilityRow;
 import com.geomonitor.repository.projection.CollectionChannelRow;
 import com.geomonitor.repository.projection.CollectionDeviceRow;
 
 @Repository
 @Profile("mysql")
 public class CollectionAccountRepository {
+    // 账号详情只查询接口和业务所需的会话字段。领取令牌只在设备验证 Repository 内校验。
+    private static final String SESSION_FIELDS = """
+            SELECT s.id,s.enterprise_id,s.account_id,s.channel_id,s.device_id,s.session_ref,
+                   s.login_status,s.verified_at,s.last_failure_code,s.disabled_at,s.probe_requested_at
+            FROM collection_account_session s
+            """;
     private final JdbcClient db;
 
     public CollectionAccountRepository(JdbcClient db) {
@@ -36,8 +42,7 @@ public class CollectionAccountRepository {
     }
 
     public List<CollectionAccountSession> confirmedSessions(long enterprise) {
-        return db.sql("""
-                SELECT s.* FROM collection_account_session s
+        return db.sql(SESSION_FIELDS + """
                 JOIN collection_device d ON d.id=s.device_id AND d.enterprise_id=s.enterprise_id
                 JOIN platform_channel c ON c.id=s.channel_id AND c.device_type=d.device_type
                 JOIN platform p ON p.id=c.platform_id
@@ -112,16 +117,14 @@ public class CollectionAccountRepository {
     }
 
     public List<CollectionAccountSession> sessions(long enterprise, long id) {
-        return db.sql("""
-                SELECT * FROM collection_account_session
-                WHERE enterprise_id=? AND account_id=? AND disabled_at IS NULL ORDER BY id
+        return db.sql(SESSION_FIELDS + """
+                WHERE s.enterprise_id=? AND s.account_id=? AND s.disabled_at IS NULL ORDER BY s.id
                 """).params(enterprise, id).query(CollectionAccountSession.class).list();
     }
 
     public Optional<CollectionAccountSession> session(long enterprise, long id, long sessionId) {
-        return db.sql("""
-                SELECT * FROM collection_account_session
-                WHERE enterprise_id=? AND account_id=? AND id=? AND disabled_at IS NULL
+        return db.sql(SESSION_FIELDS + """
+                WHERE s.enterprise_id=? AND s.account_id=? AND s.id=? AND s.disabled_at IS NULL
                 """).params(enterprise, id, sessionId).query(CollectionAccountSession.class).optional();
     }
 
@@ -167,7 +170,7 @@ public class CollectionAccountRepository {
     public List<CollectionAttemptRow> attempts(long enterprise, long account) {
         return db.sql("""
                 SELECT m.id,t.batch_id,t.id AS task_id,t.brand_id,b.name AS brand_name,c.code AS channel_code,
-                       d.device_code,m.status,m.error_code,m.started_at
+                       d.device_code,m.status,m.error_code,m.diagnostic_code,m.started_at
                 FROM monitor_attempt m
                 JOIN monitor_task t ON t.id=m.task_id
                 JOIN brand b ON b.id=t.brand_id AND b.enterprise_id=t.enterprise_id
@@ -178,7 +181,7 @@ public class CollectionAccountRepository {
                 """).params(enterprise, account).query(CollectionAttemptRow.class).list();
     }
 
-    public List<CollectionChannelAvailabilityResponse> availability(long enterprise, long brand) {
+    public List<CollectionChannelAvailabilityRow> availability(long enterprise, long brand) {
         // 仅返回渠道级摘要，品牌运营成员无法读取具体账号和会话。
         return db.sql("""
                 SELECT c.id AS channel_id,p.id AS platform_id,p.name AS platform_name,p.code AS platform_code,
@@ -197,6 +200,6 @@ public class CollectionAccountRepository {
                 FROM platform_channel c JOIN platform p ON p.id=c.platform_id
                 WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.source_layer='REAL' AND c.device_type IS NOT NULL
                 ORDER BY p.id,c.id
-                """).params(enterprise, brand).query(CollectionChannelAvailabilityResponse.class).list();
+                """).params(enterprise, brand).query(CollectionChannelAvailabilityRow.class).list();
     }
 }

@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +34,12 @@ public class DeviceAgentController {
         this.auth = auth;
         this.devices = devices;
         this.collection = collection;
+    }
+
+    /** 参数解析异常可能带入原始请求值，设备接口统一返回简短错误。 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> invalidPayload() {
+        return ResponseEntity.badRequest().body(Map.of("message", "设备请求格式无效"));
     }
 
     @PostMapping("/collection-devices/{deviceId}/agent-credential")

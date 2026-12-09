@@ -31,16 +31,18 @@ test('Windows 适配器按绑定会话和租约调用桌面桥接', async t => {
   assert.equal(adapter.canCollect, true)
 
   const expiry = new Date(Date.now() + 120_000).toISOString().slice(0, -1)
-  assert.equal(await adapter.verify('other', expiry), 'CHECK_FAILED')
-  assert.deepEqual(await adapter.collect('windows-qa', 'stale', '2000-01-01T00:00:00'), { failure: 'TEMPORARY_FAILURE' })
+  assert.deepEqual(await adapter.verify('other', expiry), { outcome: 'CHECK_FAILED', diagnostic: 'SESSION_MISMATCH' })
+  assert.deepEqual(await adapter.collect('windows-qa', 'stale', '2000-01-01T00:00:00'),
+    { failure: 'TEMPORARY_FAILURE', diagnostic: 'LEASE_EXPIRED' })
   assert.equal(calls.length, 0)
 
   next = { outcome: 'VERIFIED' }
-  assert.equal(await adapter.verify('windows-qa', expiry), 'VERIFIED')
+  assert.deepEqual(await adapter.verify('windows-qa', expiry), { outcome: 'VERIFIED' })
   next = { failure: 'LOGIN_REQUIRED' }
   assert.deepEqual(await adapter.collect('windows-qa', '题目', expiry), { failure: 'LOGIN_REQUIRED' })
   next = new Error('client disconnected')
-  assert.deepEqual(await adapter.collect('windows-qa', '题目', expiry), { failure: 'TEMPORARY_FAILURE' })
+  assert.deepEqual(await adapter.collect('windows-qa', '题目', expiry),
+    { failure: 'TEMPORARY_FAILURE', diagnostic: 'CLIENT_UNAVAILABLE' })
   next = { answer: '同一对话的回答' }
   assert.deepEqual(await adapter.collect('windows-qa', '题目', expiry), { answer: '同一对话的回答' })
   assert.equal(calls[0].mode, 'verify')

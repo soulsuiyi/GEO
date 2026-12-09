@@ -11,18 +11,31 @@ export function appiumClient(address) {
   if (!base.pathname.endsWith('/')) base.pathname += '/'
 
   async function command(path, method, payload, timeout) {
-    const response = await fetch(new URL(path, base), {
-      method,
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload === undefined ? undefined : JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeout),
-    })
+    let response
+    try {
+      response = await fetch(new URL(path, base), {
+        method,
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeout),
+      })
+    } catch {
+      const error = new Error('Appium 本机连接中断或超时')
+      error.diagnostic = 'DEVICE_DISCONNECTED'
+      throw error
+    }
     if (response.status === 204) return null
     const { value } = await response.json()
     if (!response.ok || value?.error) {
       const error = new Error('Appium 命令失败')
       error.protocolCode = value?.error
+      if (['invalid session id', 'session not created'].includes(error.protocolCode)) {
+        error.diagnostic = 'DEVICE_DISCONNECTED'
+      }
+      if (['unsupported operation', 'unknown command'].includes(error.protocolCode)) {
+        error.diagnostic = 'CONTROL_UNSUPPORTED'
+      }
       throw error
     }
     return value

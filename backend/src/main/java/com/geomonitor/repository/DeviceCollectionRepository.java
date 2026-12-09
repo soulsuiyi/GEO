@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 
 import com.geomonitor.repository.projection.DeviceBatchTaskRow;
 import com.geomonitor.repository.projection.DeviceBatchRow;
-import com.geomonitor.dto.DeviceCaptureCitation;
+import com.geomonitor.repository.projection.DeviceCaptureCitationRow;
 import com.geomonitor.repository.projection.DeviceTaskCandidateRow;
 import com.geomonitor.repository.projection.DeviceTaskLeaseRow;
 
@@ -58,7 +58,9 @@ public class DeviceCollectionRepository {
         return db.sql("""
                 SELECT t.id AS task_id,t.question_id,t.query_params->>'$.question' AS question,
                        p.code AS platform_code,c.code AS channel_code,
-                       t.status,t.outcome_code,r.id AS result_id
+                       t.status,t.outcome_code,r.id AS result_id,
+                       (SELECT a.diagnostic_code FROM monitor_attempt a WHERE a.task_id=t.id
+                           ORDER BY a.attempt_no DESC LIMIT 1) AS diagnostic
                 FROM monitor_task t JOIN platform_channel c ON c.id=t.channel_id
                 JOIN platform p ON p.id=c.platform_id
                 LEFT JOIN monitor_result r ON r.task_id=t.id AND r.enterprise_id=t.enterprise_id AND r.brand_id=t.brand_id
@@ -90,11 +92,11 @@ public class DeviceCollectionRepository {
                 """).params(enterprise, brand, batch, result).query(String.class).optional();
     }
 
-    public List<DeviceCaptureCitation> citations(long result) {
+    public List<DeviceCaptureCitationRow> citations(long result) {
         return db.sql("""
                 SELECT source_url AS url,cited_snippet AS snippet FROM monitor_citation
                 WHERE result_id=? ORDER BY sequence_no
-                """).param(result).query(DeviceCaptureCitation.class).list();
+                """).param(result).query(DeviceCaptureCitationRow.class).list();
     }
 
     public boolean hasScreenshot(long enterprise, long brand, long result) {
@@ -218,12 +220,12 @@ public class DeviceCollectionRepository {
     }
 
     public void finish(long enterprise, long device, DeviceTaskLeaseRow lease, String token,
-                       String taskStatus, String attemptStatus, String outcome) {
+                       String taskStatus, String attemptStatus, String outcome, String diagnostic) {
         db.sql("""
-                UPDATE monitor_attempt SET status=?,error_code=?,finished_at=UTC_TIMESTAMP(6),
+                UPDATE monitor_attempt SET status=?,error_code=?,diagnostic_code=?,finished_at=UTC_TIMESTAMP(6),
                     duration_ms=TIMESTAMPDIFF(MICROSECOND,started_at,UTC_TIMESTAMP(6)) DIV 1000 WHERE id=?
                 """).param(attemptStatus).param("SUCCEEDED".equals(attemptStatus) ? null : outcome)
-                .param(lease.attemptId()).update();
+                .param(diagnostic).param(lease.attemptId()).update();
         db.sql("""
                 UPDATE monitor_task SET status=:status,outcome_code=:outcome,
                     completed_at=IF(:status IN ('SUCCEEDED','FAILED','CANCELLED'),UTC_TIMESTAMP(6),NULL),

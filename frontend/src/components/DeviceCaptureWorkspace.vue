@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton } from 'element-plus'
 import { request } from '../api/request.js'
-import { channelLabel } from '../collectionChannels.js'
+import { captureDiagnosticLabel, channelLabel } from '../collectionChannels.js'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
 const emit = defineEmits(['batches-updated'])
@@ -160,7 +160,8 @@ onBeforeUnmount(() => {
         <tbody><tr v-for="row in rows" :key="row.taskId">
           <td>{{ row.platformCode }} {{ channelLabel(row.channelCode) }}</td>
           <td>{{ row.question }}</td>
-          <td>{{ statuses[row.status] }}<small v-if="outcomes[row.outcomeCode]"> · {{ outcomes[row.outcomeCode] }}</small></td>
+          <td>{{ statuses[row.status] }}<small v-if="outcomes[row.outcomeCode]"> · {{ outcomes[row.outcomeCode] }}</small>
+            <small v-if="row.diagnostic"> · {{ captureDiagnosticLabel(row.diagnostic) }}</small></td>
           <td><ElButton v-if="row.resultId" link type="primary" :disabled="busy" @click="showResult(row)">查看</ElButton></td>
         </tr></tbody>
       </table>

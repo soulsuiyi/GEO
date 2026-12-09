@@ -29,13 +29,13 @@ import com.geomonitor.dto.DeviceCollectionBatchRequest;
 import com.geomonitor.dto.DeviceCollectionLeaseResponse;
 import com.geomonitor.dto.DeviceCollectionResultRequest;
 import com.geomonitor.dto.DeviceCaptureCitation;
-import com.geomonitor.dto.DeviceCaptureResultResponse;
 import com.geomonitor.repository.CollectionAccountRepository;
 import com.geomonitor.repository.DeviceCollectionRepository;
 import com.geomonitor.repository.MonitoringRepository;
 import com.geomonitor.repository.projection.CollectionChannelRow;
 import com.geomonitor.repository.projection.DeviceBatchTaskRow;
 import com.geomonitor.repository.projection.DeviceBatchRow;
+import com.geomonitor.repository.projection.DeviceCaptureCitationRow;
 import com.geomonitor.repository.projection.MonitoringQuestionRow;
 import com.geomonitor.service.AuthService.Viewer;
 
@@ -128,11 +128,14 @@ public class DeviceCollectionService {
     }
 
     @Transactional(readOnly = true)
-    public DeviceCaptureResultResponse result(Viewer actor, long brand, long batch, long result) {
+    public CaptureResult result(Viewer actor, long brand, long batch, long result) {
         String answer = scopedAnswer(actor, brand, batch, result);
-        return new DeviceCaptureResultResponse(answer, tasks.citations(result),
+        return new CaptureResult(answer, tasks.citations(result),
                 tasks.hasScreenshot(actor.enterpriseId(), brand, result));
     }
+
+    /** 当前品牌允许回查的完整采集证据。 */
+    public record CaptureResult(String answer, List<DeviceCaptureCitationRow> citations, boolean screenshot) {}
 
     @Transactional(readOnly = true)
     public byte[] screenshot(Viewer actor, long brand, long batch, long result) {
@@ -192,17 +195,20 @@ public class DeviceCollectionService {
             if (screenshot != null) {
                 tasks.saveScreenshot(enterprise, lease.brandId(), result, screenshot);
             }
-            tasks.finish(enterprise, device, lease, token, "SUCCEEDED", "SUCCEEDED", "DEVICE_SUCCEEDED");
+            tasks.finish(enterprise, device, lease, token, "SUCCEEDED", "SUCCEEDED", "DEVICE_SUCCEEDED", null);
             return result;
         }
+        // 只保存白名单原因码，设备端的原始报错可能包含页面正文或连接配置。
+        String diagnostic = input.diagnostic() == null ? null : input.diagnostic().name();
         if (input.failure() == DeviceTaskOutcome.LOGIN_REQUIRED) {
             accounts.updateLogin(enterprise, lease.accountId(), lease.sessionId(),
                     CollectionLoginStatus.REAUTH_REQUIRED.name(), input.failure().name(), false);
-            tasks.finish(enterprise, device, lease, token, "PAUSED", "PAUSED", input.failure().name());
+            tasks.finish(enterprise, device, lease, token, "PAUSED", "PAUSED", input.failure().name(), diagnostic);
             return null;
         }
         boolean retry = input.failure() == DeviceTaskOutcome.TEMPORARY_FAILURE && lease.attemptNo() < MAX_ATTEMPTS;
-        tasks.finish(enterprise, device, lease, token, retry ? "RETRY_WAIT" : "FAILED", "FAILED", input.failure().name());
+        tasks.finish(enterprise, device, lease, token, retry ? "RETRY_WAIT" : "FAILED", "FAILED",
+                input.failure().name(), diagnostic);
         return null;
     }
 

@@ -25,14 +25,14 @@ export async function windowsDesktop(env, runBridge = invokeBridge) {
   }
 
   async function run(mode, ref, expiresAt, fallback, question) {
-    if (ref !== sessionRef) return fallback
+    if (ref !== sessionRef) return fallback('SESSION_MISMATCH')
     const leaseEnd = typeof expiresAt === 'string' ? Date.parse(expiresAt + 'Z') : NaN
     const timeLeft = Math.min(90_000, leaseEnd - Date.now() - 8_000)
-    if (!(timeLeft > 0)) return fallback
+    if (!(timeLeft > 0)) return fallback('LEASE_EXPIRED')
     try {
       return await runBridge({ mode, config, timeoutMs: timeLeft, question })
     } catch {
-      return fallback
+      return fallback(Date.now() >= leaseEnd - 8_000 ? 'LEASE_EXPIRED' : 'CLIENT_UNAVAILABLE')
     }
   }
 
@@ -43,17 +43,20 @@ export async function windowsDesktop(env, runBridge = invokeBridge) {
     canCollect: COLLECTION_SELECTORS.every(key => selectors[key]),
 
     async verify(ref, expiresAt) {
-      const result = await run('verify', ref, expiresAt, null)
-      return ['VERIFIED', 'LOGIN_REQUIRED'].includes(result?.outcome) ? result.outcome : 'CHECK_FAILED'
+      const result = await run('verify', ref, expiresAt, diagnostic => ({ outcome: 'CHECK_FAILED', diagnostic }))
+      return ['VERIFIED', 'LOGIN_REQUIRED'].includes(result?.outcome) ? { outcome: result.outcome }
+        : { outcome: 'CHECK_FAILED', diagnostic: result?.diagnostic ?? 'CONTROL_NOT_FOUND' }
     },
 
     async collect(ref, question, expiresAt) {
-      const failed = { failure: 'TEMPORARY_FAILURE' }
+      const failed = diagnostic => ({ failure: 'TEMPORARY_FAILURE', diagnostic })
       const result = await run('collect', ref, expiresAt, failed, question)
       if (result?.failure === 'LOGIN_REQUIRED' || result?.failure === 'PERMANENT_FAILURE') {
-        return { failure: result.failure }
+        return result.diagnostic ? { failure: result.failure, diagnostic: result.diagnostic } : { failure: result.failure }
       }
-      if (typeof result?.answer !== 'string' || !result.answer.trim() || result.answer.length > 200_000) return failed
+      if (typeof result?.answer !== 'string' || !result.answer.trim() || result.answer.length > 200_000) {
+        return failed(result?.diagnostic ?? 'ANSWER_INVALID')
+      }
       return { answer: result.answer }
     },
   }
