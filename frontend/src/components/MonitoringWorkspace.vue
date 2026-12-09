@@ -4,6 +4,7 @@ import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
 import { channelLabel } from '../collectionChannels.js'
 import DeviceCaptureWorkspace from './DeviceCaptureWorkspace.vue'
+import ManualCaptureWorkspace from './ManualCaptureWorkspace.vue'
 import ChannelComparisonWorkspace from './ChannelComparisonWorkspace.vue'
 
 const props=defineProps({kind:String,role:String,config:Object})
@@ -15,6 +16,7 @@ const trends=ref([])
 const detail=ref(null)
 const options=ref({mode:'DISABLED',platforms:[]})
 const realChannels=ref([])
+const deviceCapture=ref(null)
 const webBatches=ref([])
 const sameQuestionsBatch=ref('')
 const platformIds=ref([])
@@ -27,6 +29,7 @@ const form=ref(null)
 const busy=ref(false)
 const error=ref('')
 const writer=computed(()=>['ENTERPRISE_ADMIN','OPERATOR'].includes(props.role))
+const captureReviewer=computed(()=>['ENTERPRISE_ADMIN','REVIEWER'].includes(props.role))
 const gapWriter=computed(()=>writer.value || props.role==='REVIEWER')
 const gapTypes={NOT_SEEN:'没看见',NOT_UNDERSTOOD:'没看懂',NOT_TRUSTED:'不相信',NOT_ANSWERED:'不是答案'}
 const base=computed(()=>'/brands/'+brand.value+'/monitoring')
@@ -187,7 +190,9 @@ onMounted(()=>run(async()=>{
         </li>
       </ul>
     </details>
-    <DeviceCaptureWorkspace :key="brand" :brand="brand" :channels="realChannels"
+    <ManualCaptureWorkspace v-if="writer || captureReviewer" :key="brand" :brand="brand" :channels="realChannels"
+      :submitter="writer" :reviewer="captureReviewer" :config="config" @published="deviceCapture?.refreshBatches()" />
+    <DeviceCaptureWorkspace ref="deviceCapture" :key="brand" :brand="brand" :channels="realChannels"
       :admin="role === 'ENTERPRISE_ADMIN'" :config="config" @batches-updated="webBatches = $event.filter(batch => batch.web)" />
     <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
       <legend>检测平台</legend>

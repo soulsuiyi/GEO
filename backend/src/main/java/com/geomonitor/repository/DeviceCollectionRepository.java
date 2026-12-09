@@ -3,6 +3,7 @@ package com.geomonitor.repository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 
 import org.springframework.context.annotation.Profile;
@@ -58,7 +59,7 @@ public class DeviceCollectionRepository {
         return db.sql("""
                 SELECT t.id AS task_id,t.question_id,t.query_params->>'$.question' AS question,
                        p.code AS platform_code,c.code AS channel_code,
-                       t.status,t.outcome_code,r.id AS result_id,
+                       t.status,t.outcome_code,r.id AS result_id,r.capture_method,
                        (SELECT a.diagnostic_code FROM monitor_attempt a WHERE a.task_id=t.id
                            ORDER BY a.attempt_no DESC LIMIT 1) AS diagnostic
                 FROM monitor_task t JOIN platform_channel c ON c.id=t.channel_id
@@ -73,11 +74,11 @@ public class DeviceCollectionRepository {
         return db.sql("""
                 SELECT b.id,b.created_at,COUNT(*) AS total,
                     SUM(t.status='SUCCEEDED') AS succeeded,SUM(t.status='FAILED') AS failed,
-                    MAX(c.code='WEB') AS web
+                    MAX(c.code='WEB' AND b.platform_snapshot->>'$.mode'='REAL_DEVICE') AS web
                 FROM monitor_batch b JOIN monitor_task t ON t.batch_id=b.id
                     AND t.enterprise_id=b.enterprise_id AND t.brand_id=b.brand_id
                 JOIN platform_channel c ON c.id=t.channel_id
-                WHERE b.enterprise_id=? AND b.brand_id=? AND b.platform_snapshot->>'$.mode'='REAL_DEVICE'
+                WHERE b.enterprise_id=? AND b.brand_id=? AND b.platform_snapshot->>'$.mode' IN ('REAL_DEVICE','REAL_MANUAL')
                 GROUP BY b.id,b.created_at ORDER BY b.id DESC LIMIT 20
                 """).params(enterprise, brand).query(DeviceBatchRow.class).list();
     }
@@ -120,15 +121,31 @@ public class DeviceCollectionRepository {
 
     /** 附件和结果在同一事务内保存，失败时整次回写可重试。 */
     public void saveScreenshot(long enterprise, long brand, long result, byte[] png) {
+        long file = saveScreenshotFile(enterprise, brand, png);
+        linkScreenshot(enterprise, brand, result, file);
+    }
+
+    public long saveScreenshotFile(long enterprise, long brand, byte[] png) {
         var key = new GeneratedKeyHolder();
-        byte[] objectKey = ("device-captures/" + result + ".png").getBytes(StandardCharsets.UTF_8);
+        byte[] objectKey = ("captures/" + UUID.randomUUID() + ".png").getBytes(StandardCharsets.UTF_8);
         db.sql("""
                 INSERT INTO file_asset(enterprise_id,brand_id,object_key,display_name,content_type,size_bytes,inline_content)
                 VALUES (:enterprise,:brand,:key,'capture.png','image/png',:size,:png)
                 """).param("enterprise", enterprise).param("brand", brand).param("key", objectKey)
                 .param("size", png.length).param("png", png).update(key, "id");
+        return key.getKey().longValue();
+    }
+
+    public void linkScreenshot(long enterprise, long brand, long result, long file) {
         db.sql("INSERT INTO monitor_result_file(enterprise_id,brand_id,result_id,file_id) VALUES (?,?,?,?)")
-                .params(enterprise, brand, result, key.getKey().longValue()).update();
+                .params(enterprise, brand, result, file).update();
+    }
+
+    public Optional<byte[]> screenshotFile(long enterprise, long brand, long file) {
+        return db.sql("""
+                SELECT inline_content FROM file_asset WHERE enterprise_id=? AND brand_id=? AND id=?
+                    AND status='READY' AND content_type='image/png' AND inline_content IS NOT NULL
+                """).params(enterprise, brand, file).query((rs, row) -> rs.getBytes(1)).optional();
     }
 
     public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device, String platform,

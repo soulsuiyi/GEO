@@ -12,6 +12,8 @@ package com.geomonitor.repository.projection;
  * @param outcomeCode {@code monitor_task.outcome_code}，任务失败或成功编码，可为空
  * @param resultId {@code monitor_result.id}，无成功结果时为空
  * @param diagnostic 最新一次 {@code monitor_attempt.diagnostic_code}，未上报时为空
+ * @param captureMethod {@code monitor_result.capture_method}，无结果时为空，MANUAL 表示经审人工采样
  */
 public record DeviceBatchTaskRow(long taskId, long questionId, String question, String platformCode, String channelCode,
-                                 String status, String outcomeCode, Long resultId, String diagnostic) {}
+                                 String status, String outcomeCode, Long resultId, String diagnostic,
+                                 String captureMethod) {}

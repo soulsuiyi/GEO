@@ -73,6 +73,8 @@ async function loadBatches() {
   emit('batches-updated', batches.value)
 }
 
+defineExpose({ refreshBatches: () => run(loadBatches) })
+
 async function loadBatch(id) {
   const response = await request.get(base + '/' + id, props.config)
   closeResult()
@@ -158,7 +160,9 @@ onBeforeUnmount(() => {
       <table v-if="rows.length">
         <thead><tr><th>平台与渠道</th><th>问题</th><th>状态</th><th>证据</th></tr></thead>
         <tbody><tr v-for="row in rows" :key="row.taskId">
-          <td>{{ row.platformCode }} {{ channelLabel(row.channelCode) }}</td>
+          <td>{{ row.platformCode }} {{ channelLabel(row.channelCode) }}
+            <small v-if="row.captureMethod === 'MANUAL'"> · 人工采样</small>
+          </td>
           <td>{{ row.question }}</td>
           <td>{{ statuses[row.status] }}<small v-if="outcomes[row.outcomeCode]"> · {{ outcomes[row.outcomeCode] }}</small>
             <small v-if="row.diagnostic"> · {{ captureDiagnosticLabel(row.diagnostic) }}</small></td>

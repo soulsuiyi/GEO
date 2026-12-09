@@ -1,0 +1,21 @@
+CREATE TABLE manual_capture_review (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '人工采样单ID',
+    enterprise_id BIGINT NOT NULL COMMENT '所属企业ID',
+    brand_id BIGINT NOT NULL COMMENT '采样品牌ID',
+    channel_id BIGINT NOT NULL COMMENT '实际采样的真实端渠道ID',
+    question_id BIGINT NOT NULL COMMENT '采样题目ID',
+    question_snapshot JSON NOT NULL COMMENT '登记时保存的题目正文、标准答案、分类与事实版本快照',
+    answer MEDIUMTEXT NOT NULL COMMENT '人工采样的回答原文',
+    citations JSON NOT NULL COMMENT '采样时可见的引用链接和原文片段',
+    screenshot_file_id BIGINT NULL COMMENT '同企业同品牌的截图附件ID，无截图时为空',
+    captured_at DATETIME(6) NOT NULL COMMENT '实际采样时间，UTC',
+    status VARCHAR(24) NOT NULL DEFAULT 'PENDING_REVIEW' COMMENT '待审核、通过或驳回',
+    submitted_by BIGINT NOT NULL COMMENT '登记并提交审核的成员ID',
+    submitted_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '提交时间',
+    reviewed_by BIGINT NULL COMMENT '审核成员ID，待审核时为空',
+    reviewed_at DATETIME(6) NULL COMMENT '审核完成时间，待审核时为空',
+    review_note VARCHAR(1000) NULL COMMENT '审核意见，驳回时必填',
+    batch_id BIGINT NULL COMMENT '通过后生成的采集批次ID',
+    result_id BIGINT NULL COMMENT '通过后生成的采集结果ID',
+    KEY ix_manual_capture_scope (enterprise_id, brand_id, status, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='人工采样登记与审核';
