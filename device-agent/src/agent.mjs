@@ -1,13 +1,20 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { deepSeekWeb } from './providers/deepseek-web.mjs'
 import { deepSeekAndroid } from './providers/deepseek-android.mjs'
+import { windowsDesktop } from './providers/windows-desktop.mjs'
+
+const adapters = {
+  WEB: deepSeekWeb,
+  APP_ANDROID: deepSeekAndroid,
+  DESKTOP_WINDOWS: windowsDesktop,
+}
 
 async function main() {
   const channel = process.env.GEO_AGENT_CHANNEL || 'WEB'
-  if (!['WEB', 'APP_ANDROID'].includes(channel)) throw new Error('采集进程暂未支持该渠道')
-  const adapter = channel === 'APP_ANDROID' ? await deepSeekAndroid(process.env) : deepSeekWeb(process.env)
+  if (!Object.hasOwn(adapters, channel)) throw new Error('采集进程暂未支持该渠道')
+  const adapter = await adapters[channel](process.env)
   if (process.argv[2] === '--login') {
-    if (!adapter.login) throw new Error('请直接在 Android 设备上的 App 中完成登录')
+    if (!adapter.login) throw new Error('请直接在目标设备上的客户端中完成登录')
     await adapter.login(process.argv[3])
     return
   }

@@ -103,7 +103,7 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 | `GEO_WEB_ANSWER_TEXT_SELECTOR` | 可选，容器内的回答正文，用于排除操作按钮 |
 | `GEO_WEB_SEND_SELECTOR` | 可选，发送按钮。未设置时在输入框按 Enter |
 
-企业管理员可从「AI 可见度诊断 → 真实端采集与渠道结果」选择问题和已就绪的网页或 Android 渠道创建批次。刷新即可查看状态、回答和可用证据。本地功能验证使用模拟网页或模拟 Appium，真实账号、控件定位和 API 与网页同日对照安排在联调阶段。
+企业管理员可从「AI 可见度诊断 → 真实端采集与渠道结果」选择问题和已就绪的网页、Android 或 Windows 渠道创建批次。刷新即可查看状态、回答和可用证据。本地功能验证使用模拟网页和设备，真实账号、控件定位和 API 与网页同日对照安排在联调阶段。
 
 API 模式下可从诊断页选取「网页批次的同题」。生成的报告会保留网页批次关联，也可在 API 历史报告中手动选择网页批次对照。系统按相同平台、UTC 日期、题目 ID 和正文快照配对。未配对任务和失败记录仍可查看，四项指标使用双方均有回答且已核验的数据。
 
@@ -125,6 +125,21 @@ API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_M
 | `selectors.answerText` | 可选，容器内各段正文控件，按顺序读取 |
 
 每个控件使用 `{"using":"accessibility id","value":"控件标识"}` 格式，定位方式也可用 `id`、`xpath` 或 `-android uiautomator`。将 `GEO_AGENT_CHANNEL` 设为 `APP_ANDROID`，配置 `GEO_AGENT_DEVICE_ID`、`GEO_AGENT_TOKEN`、`GEO_AGENT_SERVER` 后执行 `npm.cmd start`。Appium 默认地址为 `http://127.0.0.1:4723`，可用 `GEO_APPIUM_SERVER` 覆盖。一个进程只读取本机配置所指定的 Android 会话。
+
+### Windows 客户端采集进程
+
+设备进程通过本机 Windows PowerShell 和 Microsoft UI Automation 操作已经打开的客户端。联调时，后台选择 Windows 渠道并绑定采集电脑和会话。采集进程与目标客户端在同一 Windows 用户会话中运行。客户端下载、启动和登录由管理员完成。
+
+本机 JSON 配置的绝对路径通过 `GEO_WINDOWS_PROFILE` 指定。配置需要 `platformCode`、`sessionRef`、`executablePath` 和 `windowTitle`。程序只操作与完整可执行文件路径、窗口标题同时匹配的唯一窗口。
+
+| 控件配置 | 作用 |
+| --- | --- |
+| `selectors.signedIn`、`selectors.loginRequired` | 已登录标记与登录或人工验证页控件 |
+| `selectors.newChat`、`selectors.composer`、`selectors.send` | 新对话、可通过 ValuePattern 写入的输入框、可通过 InvokePattern 点击的发送按钮 |
+| `selectors.answer`、`selectors.answerReady` | 本轮回答和回答容器内的完成标记 |
+| `selectors.answerText` | 可选，回答容器内支持 TextPattern、ValuePattern 或暴露文本名称的正文控件 |
+
+控件使用 `{"automationId":"控件 ID"}` 或 `{"name":"控件名称"}`。同时填写时，两个条件都要满足。`GEO_AGENT_CHANNEL` 设为 `DESKTOP_WINDOWS`，设备凭据和后端地址使用与网页、Android 相同的变量。运行 `npm.cmd test` 可复跑模拟控件测试。Windows 首轮回写回答正文，引用与截图的实际可获取范围在选定客户端后核验。
 
 ### 真实 API 诊断联调
 

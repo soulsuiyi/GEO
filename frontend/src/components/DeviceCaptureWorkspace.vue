@@ -27,7 +27,8 @@ const outcomes = {
   PERMANENT_FAILURE: '本次采集失败', LEASE_EXPIRED: '设备执行超时',
 }
 const deviceChannels = computed(() => props.channels.filter(channel =>
-  ['WEB', 'APP_ANDROID'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK'))
+  channel.channelCode === 'DESKTOP_WINDOWS'
+    || (['WEB', 'APP_ANDROID'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK')))
 const isReady = channel => ['VERIFIED', 'MANUAL_CONFIRMED'].includes(channel.status)
 const summaries = computed(() => {
   const groups = new Map()
