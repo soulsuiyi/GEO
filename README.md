@@ -71,6 +71,30 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 
 本地单进程可使用启动时生成的 JWT 签名密钥。如需多个应用实例共用登录，请设置相同且保密的 `GEO_JWT_SECRET`，其值应为至少 32 个随机字节的 Base64 字符串。对外环境使用 HTTPS，并由受信任的入口传递协议。
 
+### 网页采集设备与登录验证
+
+1. 企业管理员在「采集账号 → 设备管理」登记电脑并签发设备凭据，记下设备 ID。凭据只在签发时显示。再为目标平台账号绑定网页会话，记录会话标识。
+2. 在采集机的 `device-agent` 目录执行 `npm ci`，指定本机独立浏览器配置根目录，再启动专用 Chrome 窗口。把命令末尾的 `session-ref` 换成绑定的会话标识。
+
+   ```powershell
+   $env:GEO_WEB_PROFILE_ROOT = 'D:/GeoAgent/profiles'
+   npm.cmd run login -- session-ref
+   ```
+
+3. 在打开的窗口人工完成 DeepSeek 登录，记录只有登录后才会出现的账号控件选择器，然后关闭窗口。在同一终端配置并启动验证进程。
+
+   ```powershell
+   $env:GEO_AGENT_SERVER = 'http://127.0.0.1:8080'
+   $env:GEO_AGENT_DEVICE_ID = '1'
+   $env:GEO_AGENT_TOKEN = Read-Host '设备凭据' -MaskInput
+   $env:GEO_WEB_SIGNED_IN_SELECTOR = Read-Host '已登录账号控件的选择器'
+   npm.cmd start
+   ```
+
+4. 在账号详情点击「设备验证」，再刷新会话状态。目标页面无法确认登录状态时，会话显示最近验证失败代码。可用 `npm.cmd start -- --once` 执行一次轮询。远程后端使用 HTTPS。
+
+当前进程领取 DeepSeek 网页登录验证。真实问答提取、截图与报告按 P1-07C 接入。
+
 ### 真实 API 诊断联调
 
 在 IDEA 的后端运行配置或启动终端中设置 `GEO_REAL_API_ENABLED=true`，并设置所需的 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY`。密钥只保存在后端环境中。百炼 Key 如使用专属业务空间或其他地域，设置与 Key 匹配的 `DASHSCOPE_API_ENDPOINT`。DeepSeek 可用 `DEEPSEEK_API_ENDPOINT` 覆盖默认地址。端点配置使用完整 Chat Completions URL。模型可用 `DEEPSEEK_MODEL`、`DASHSCOPE_MODEL` 覆盖，默认分别为 `deepseek-flash`、`qwen-plus`。

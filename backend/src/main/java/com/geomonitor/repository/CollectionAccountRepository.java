@@ -41,7 +41,7 @@ public class CollectionAccountRepository {
                 JOIN collection_device d ON d.id=s.device_id AND d.enterprise_id=s.enterprise_id
                 JOIN platform_channel c ON c.id=s.channel_id AND c.device_type=d.device_type
                 JOIN platform p ON p.id=c.platform_id
-                WHERE s.enterprise_id=? AND s.disabled_at IS NULL AND s.login_status='MANUAL_CONFIRMED'
+                WHERE s.enterprise_id=? AND s.disabled_at IS NULL AND s.login_status IN ('MANUAL_CONFIRMED','VERIFIED')
                     AND d.status='ENABLED' AND c.enabled=TRUE AND p.enabled=TRUE
                 ORDER BY s.channel_id
                 """).param(enterprise).query(CollectionAccountSession.class).list();
@@ -79,7 +79,10 @@ public class CollectionAccountRepository {
     }
 
     public List<CollectionDeviceRow> devices(long enterprise) {
-        return db.sql("SELECT id,device_code,device_type,status FROM collection_device WHERE enterprise_id=? ORDER BY id")
+        return db.sql("""
+                SELECT id,device_code,device_type,status,(agent_credential_hash IS NOT NULL) AS credential_configured
+                FROM collection_device WHERE enterprise_id=? ORDER BY id
+                """)
                 .param(enterprise).query(CollectionDeviceRow.class).list();
     }
 
@@ -147,14 +150,16 @@ public class CollectionAccountRepository {
     public void updateLogin(long enterprise, long account, long session, String status, String reason, boolean confirmed) {
         db.sql("""
                 UPDATE collection_account_session
-                SET login_status=?, last_failure_code=?, verified_at=IF(?,UTC_TIMESTAMP(6),verified_at)
+                SET login_status=?, last_failure_code=?, verified_at=IF(?,UTC_TIMESTAMP(6),verified_at),
+                    probe_requested_at=NULL, probe_token=NULL
                 WHERE enterprise_id=? AND account_id=? AND id=? AND disabled_at IS NULL
                 """).param(status).param(reason).param(confirmed).param(enterprise).param(account).param(session).update();
     }
 
     public void unbind(long enterprise, long account, long session) {
         db.sql("""
-                UPDATE collection_account_session SET disabled_at=UTC_TIMESTAMP(6)
+                UPDATE collection_account_session SET disabled_at=UTC_TIMESTAMP(6),
+                    probe_requested_at=NULL, probe_token=NULL
                 WHERE enterprise_id=? AND account_id=? AND id=? AND disabled_at IS NULL
                 """).params(enterprise, account, session).update();
     }
@@ -177,15 +182,17 @@ public class CollectionAccountRepository {
         // 仅返回渠道级摘要，品牌运营成员无法读取具体账号和会话。
         return db.sql("""
                 SELECT c.id AS channel_id,p.id AS platform_id,p.name AS platform_name,c.code AS channel_code,
-                       CASE WHEN EXISTS (
-                           SELECT 1 FROM collection_account_brand g
+                       COALESCE((
+                           SELECT s.login_status FROM collection_account_brand g
                            JOIN collection_account a ON a.id=g.account_id AND a.enterprise_id=g.enterprise_id
                            JOIN collection_account_session s ON s.account_id=a.id AND s.enterprise_id=a.enterprise_id
                            JOIN collection_device d ON d.id=s.device_id AND d.enterprise_id=s.enterprise_id
                            WHERE g.enterprise_id=? AND g.brand_id=? AND a.status='ACTIVE' AND a.platform_id=p.id
-                               AND s.channel_id=c.id AND s.disabled_at IS NULL AND s.login_status='MANUAL_CONFIRMED'
-                               AND d.status='ENABLED' AND d.device_type=c.device_type
-                       ) THEN 'MANUAL_CONFIRMED' ELSE 'NO_CONFIRMED_SESSION' END AS status
+                               AND s.channel_id=c.id AND s.disabled_at IS NULL
+                               AND s.login_status IN ('MANUAL_CONFIRMED','VERIFIED')
+                               AND d.status='ENABLED' AND d.device_type=c.device_type AND d.agent_credential_hash IS NOT NULL
+                           ORDER BY s.login_status='VERIFIED' DESC LIMIT 1
+                       ), 'NO_CONFIRMED_SESSION') AS status
                 FROM platform_channel c JOIN platform p ON p.id=c.platform_id
                 WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.source_layer='REAL' AND c.device_type IS NOT NULL
                 ORDER BY p.id,c.id

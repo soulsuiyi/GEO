@@ -15,7 +15,9 @@ import java.time.LocalDateTime;
  * @param verifiedAt 最近登录确认时间
  * @param lastFailureCode 最近失败原因代码
  * @param disabledAt 解绑时间
+ * @param probeRequestedAt 最近一次尚待处理的设备验证申请时间
  */
 public record CollectionAccountSession(long id, long enterpriseId, long accountId, long channelId,
                                        long deviceId, String sessionRef, String loginStatus,
-                                       LocalDateTime verifiedAt, String lastFailureCode, LocalDateTime disabledAt) {}
+                                       LocalDateTime verifiedAt, String lastFailureCode, LocalDateTime disabledAt,
+                                       LocalDateTime probeRequestedAt) {}

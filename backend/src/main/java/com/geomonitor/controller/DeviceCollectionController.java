@@ -10,8 +10,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import com.geomonitor.dto.DeviceCollectionBatchRequest;
-import com.geomonitor.dto.DeviceCollectionLeaseResponse;
-import com.geomonitor.dto.DeviceCollectionResultRequest;
 import com.geomonitor.repository.projection.DeviceBatchTaskRow;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.DeviceCollectionService;
@@ -46,18 +44,4 @@ public class DeviceCollectionController {
         return Map.of("answer", collection.answer(auth.current(jwt), brandId, batchId, resultId));
     }
 
-    @PostMapping("/collection-devices/{deviceId}/tasks/claim")
-    public ResponseEntity<DeviceCollectionLeaseResponse> claim(@AuthenticationPrincipal Jwt jwt,
-                                                               @PathVariable long deviceId) {
-        return collection.claim(auth.current(jwt), deviceId).map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.noContent().build());
-    }
-
-    @PutMapping("/collection-devices/{deviceId}/tasks/{taskId}/result")
-    public ResponseEntity<Map<String, Long>> complete(@AuthenticationPrincipal Jwt jwt, @PathVariable long deviceId,
-                                                      @PathVariable long taskId,
-                                                      @RequestBody DeviceCollectionResultRequest input) {
-        Long result = collection.complete(auth.current(jwt), deviceId, taskId, input);
-        return result == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(Map.of("resultId", result));
-    }
 }

@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -72,6 +73,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
+                        // 设备接口使用单设备凭据，由控制器委托设备服务逐次校验。
+                        .requestMatchers(HttpMethod.POST, "/api/v1/device-agent/*/login-probes/claim",
+                                "/api/v1/device-agent/*/tasks/claim").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/device-agent/*/login-probes/*/result",
+                                "/api/v1/device-agent/*/tasks/*/result").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resource -> resource.jwt(Customizer.withDefaults()))
                 .build();

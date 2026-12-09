@@ -176,7 +176,8 @@ onMounted(()=>run(async()=>{
       <ul>
         <li v-for="channel in realChannels" :key="channel.channelId">
           {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}：
-          {{ channel.status === 'MANUAL_CONFIRMED' ? '会话已人工确认' : '没有已授权且确认登录的会话' }}
+          {{ channel.status === 'VERIFIED' ? '会话已通过设备验证'
+            : channel.status === 'MANUAL_CONFIRMED' ? '会话已人工确认' : '缺少可用的已授权设备会话' }}
         </li>
       </ul>
     </details>

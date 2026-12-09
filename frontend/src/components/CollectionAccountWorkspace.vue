@@ -15,12 +15,13 @@ const busy = ref(false)
 const error = ref('')
 const editing = ref(false)
 const showDevice = ref(false)
+const issuedCredential = ref(null)
 const filter = reactive({ platform: '', status: '' })
 const form = reactive({ platformId: '', alias: '', maskedIdentifier: '', status: 'ACTIVE' })
 const binding = reactive({ channelId: '', deviceId: '', sessionRef: '' })
 const deviceForm = reactive({ deviceCode: '', deviceType: 'PC' })
 const brandId = ref('')
-const loginLabels = { PENDING: '待确认', MANUAL_CONFIRMED: '人工已确认', REAUTH_REQUIRED: '待重新授权' }
+const loginLabels = { PENDING: '待确认', MANUAL_CONFIRMED: '人工已确认', VERIFIED: '设备已验证', REAUTH_REQUIRED: '待重新授权' }
 const deviceLabels = { PC: '电脑', ANDROID: 'Android', IOS: 'iOS' }
 const path = computed(() => base + '/' + detail.value.account.id)
 const platforms = computed(() => [...new Map(channels.value.map(c => [c.platformId, c.platformName]))])
@@ -44,7 +45,7 @@ async function run(action) {
     error.value = ({
       400: '请检查必填字段、渠道和设备类型。', 401: '登录已过期，请重新登录。',
       403: '当前用户无权管理采集账号。', 404: '记录不存在或已变更。',
-      409: '设备编码或会话绑定已被使用。',
+      409: '当前操作与设备或会话状态冲突。',
     })[failure.response?.status] ?? '操作失败，请稍后重试。'
   } finally {
     busy.value = false
@@ -111,11 +112,39 @@ function sessionAction(session, action) {
   updateDetail(() => action ? request.put(url + '/' + action, null, props.config) : request.delete(url, props.config))
 }
 
+function requestProbe(session) {
+  const device = devices.value.find(item => item.id === session.deviceId)
+  if (!device?.credentialConfigured) {
+    error.value = '请先为绑定设备签发采集凭据。'
+    return
+  }
+  updateDetail(() => request.post(path.value + '/sessions/' + session.id + '/login-probe', null, props.config))
+}
+
+async function refreshDevices() {
+  devices.value = (await request.get('/collection-devices', props.config)).data
+}
+
+function changeCredential(device, revoke = false) {
+  if (device.credentialConfigured && !window.confirm(
+    revoke ? '撤销后，当前采集进程将无法连接。确认撤销？' : '重新签发将使当前凭据失效。确认继续？',
+  )) return
+  run(async () => {
+    issuedCredential.value = null
+    const endpoint = '/collection-devices/' + device.id + '/agent-credential'
+    if (revoke) {
+      await request.delete(endpoint, props.config)
+    } else {
+      issuedCredential.value = (await request.post(endpoint, null, props.config)).data
+    }
+    await refreshDevices()
+  })
+}
+
 function register() {
   run(async () => {
     await request.post('/collection-devices', deviceForm, props.config)
-    devices.value = (await request.get('/collection-devices', props.config)).data
-    showDevice.value = false
+    await refreshDevices()
     deviceForm.deviceCode = ''
   })
 }
@@ -124,7 +153,7 @@ onMounted(() => run(async () => {
   await Promise.all([
     refreshAccounts(),
     request.get('/collection-channels', props.config).then(result => { channels.value = result.data }),
-    request.get('/collection-devices', props.config).then(result => { devices.value = result.data }),
+    refreshDevices(),
     request.get('/brands', props.config).then(result => { brands.value = result.data }),
   ])
 }))
@@ -134,7 +163,7 @@ onMounted(() => run(async () => {
   <section class="collection">
     <header class="collection-row">
       <h1>采集账号</h1>
-      <ElButton :disabled="busy" @click="showDevice = !showDevice">登记设备</ElButton>
+      <ElButton :disabled="busy" @click="showDevice = !showDevice; issuedCredential = null">设备管理</ElButton>
       <ElButton type="primary" :disabled="busy" @click="edit()">新增账号</ElButton>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -145,8 +174,28 @@ onMounted(() => run(async () => {
         <option v-for="(name, code) in deviceLabels" :key="code" :value="code">{{ name }}</option>
       </select></label>
       <ElButton native-type="submit" :disabled="busy">保存设备</ElButton>
-      <ElButton :disabled="busy" @click="showDevice = false">取消</ElButton>
+      <ElButton :disabled="busy" @click="showDevice = false; issuedCredential = null">关闭</ElButton>
     </form>
+    <template v-if="showDevice">
+      <table v-if="devices.length">
+        <thead><tr><th>设备</th><th>类型</th><th>采集凭据</th><th>操作</th></tr></thead>
+        <tbody><tr v-for="device in devices" :key="device.id">
+          <td>{{ device.deviceCode }}</td><td>{{ deviceLabels[device.deviceType] ?? device.deviceType }}</td>
+          <td>{{ device.credentialConfigured ? '已签发' : '未签发' }}</td>
+          <td>
+            <ElButton link type="primary" :disabled="busy || device.status !== 'ENABLED'" @click="changeCredential(device)">
+              {{ device.credentialConfigured ? '重新签发' : '签发凭据' }}
+            </ElButton>
+            <ElButton v-if="device.credentialConfigured" link type="danger" :disabled="busy" @click="changeCredential(device, true)">撤销</ElButton>
+          </td>
+        </tr></tbody>
+      </table>
+      <div v-if="issuedCredential" class="collection-form" role="status">
+        <span>设备 ID {{ issuedCredential.deviceId }}。凭据只显示一次，请保存到对应采集进程。</span>
+        <code>{{ issuedCredential.token }}</code>
+        <ElButton @click="issuedCredential = null">隐藏凭据</ElButton>
+      </div>
+    </template>
 
     <form v-if="editing" class="collection-form" @submit.prevent="save">
       <label>平台 <select v-model="form.platformId" :disabled="editing !== 'new'" required>
@@ -187,7 +236,10 @@ onMounted(() => run(async () => {
     </table>
 
     <section v-if="detail" class="collection-detail">
-      <header class="collection-row"><h2>{{ detail.account.alias }}</h2><ElButton :disabled="busy" @click="detail = null">关闭详情</ElButton></header>
+      <header class="collection-row"><h2>{{ detail.account.alias }}</h2>
+        <ElButton :disabled="busy" @click="updateDetail(() => {})">刷新</ElButton>
+        <ElButton :disabled="busy" @click="detail = null">关闭详情</ElButton>
+      </header>
       <h3>登录会话</h3>
       <p>请先在目标设备登录平台。会话标识填写设备侧配置的名称，账号密码和验证码在目标平台输入。</p>
       <form class="collection-form" @submit.prevent="bind">
@@ -207,9 +259,12 @@ onMounted(() => run(async () => {
         <tbody>
           <tr v-for="s in detail.sessions" :key="s.id">
             <td>{{ channelName(s.channelId) }}</td><td>{{ deviceName(s.deviceId) }}</td>
-            <td><ElTag>{{ loginLabels[s.loginStatus] ?? s.loginStatus }}</ElTag></td>
+            <td><ElTag>{{ loginLabels[s.loginStatus] ?? s.loginStatus }}</ElTag>
+              <small v-if="s.probeRequestedAt"> · {{ s.probeRequestedAt.replace('T', ' ') }} UTC 已申请验证</small>
+            </td>
             <td>{{ s.verifiedAt?.replace('T', ' ') || '—' }}</td><td>{{ s.lastFailureCode || '—' }}</td>
-            <td><ElButton link type="primary" :disabled="busy" @click="sessionAction(s, 'manual-confirmation')">人工确认登录</ElButton>
+            <td><ElButton link type="primary" :disabled="busy" @click="requestProbe(s)">设备验证</ElButton>
+              <ElButton link :disabled="busy" @click="sessionAction(s, 'manual-confirmation')">人工确认登录</ElButton>
               <ElButton link :disabled="busy" @click="sessionAction(s, 'reauthorization')">标记需重新授权</ElButton>
               <ElButton link type="danger" :disabled="busy" @click="sessionAction(s)">解绑</ElButton></td>
           </tr>

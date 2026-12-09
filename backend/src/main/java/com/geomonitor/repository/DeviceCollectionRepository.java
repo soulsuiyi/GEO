@@ -27,8 +27,8 @@ public class DeviceCollectionRepository {
             """;
     private static final String READY_SESSION = """
             WHERE g.enterprise_id=:enterprise AND a.status='ACTIVE'
-              AND s.login_status='MANUAL_CONFIRMED' AND s.disabled_at IS NULL
-              AND d.status='ENABLED' AND d.device_type=c.device_type
+              AND s.login_status IN ('MANUAL_CONFIRMED','VERIFIED') AND s.disabled_at IS NULL
+              AND d.status='ENABLED' AND d.device_type=c.device_type AND d.agent_credential_hash IS NOT NULL
               AND c.source_layer='REAL' AND c.enabled=TRUE AND p.enabled=TRUE
             """;
     private final JdbcClient db;
@@ -73,7 +73,7 @@ public class DeviceCollectionRepository {
                 """).params(enterprise, brand, batch, result).query(String.class).optional();
     }
 
-    public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device) {
+    public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device, String platform, String channel) {
         return db.sql("""
                 SELECT t.id AS task_id,t.batch_id,a.id AS account_id,s.id AS session_id,p.code AS platform_code,
                        c.code AS channel_code,s.session_ref,
@@ -85,8 +85,10 @@ public class DeviceCollectionRepository {
                  AND d.id=:device AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
                  AND t.status IN ('PENDING','RETRY_WAIT','PAUSED')
                  AND COALESCE(t.next_retry_at,t.scheduled_at)<=UTC_TIMESTAMP(6)
+                 AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
                 ORDER BY t.scheduled_at,t.id,s.id LIMIT 1
-                """).param("enterprise", enterprise).param("device", device)
+                """).param("enterprise", enterprise).param("device", device).param("platform", platform)
+                .param("channel", channel)
                 .query(DeviceTaskCandidateRow.class).optional();
     }
 
@@ -103,11 +105,6 @@ public class DeviceCollectionRepository {
                 WHERE t.enterprise_id=? AND t.status='RUNNING' AND t.lease_expires_at<=UTC_TIMESTAMP(6)
                     AND m.collection_session_id IS NOT NULL
                 """).params(maxAttempts, maxAttempts, enterprise).update();
-    }
-
-    public boolean deviceExists(long enterprise, long device) {
-        return db.sql("SELECT EXISTS(SELECT 1 FROM collection_device WHERE enterprise_id=? AND id=?)")
-                .params(enterprise, device).query(Boolean.class).single();
     }
 
     public LocalDateTime claim(long enterprise, long device, DeviceTaskCandidateRow task, String token, int seconds) {

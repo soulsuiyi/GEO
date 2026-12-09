@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -45,17 +46,20 @@ public class DeviceCollectionService {
     private final MonitoringRepository monitoring;
     private final CollectionAccountRepository accounts;
     private final CollectionAccountService accountService;
+    private final DeviceAgentService deviceAgents;
     private final BrandAccessService brands;
     private final ObjectMapper json;
     private final Clock clock;
 
     public DeviceCollectionService(DeviceCollectionRepository tasks, MonitoringRepository monitoring,
                                    CollectionAccountRepository accounts, CollectionAccountService accountService,
+                                   DeviceAgentService deviceAgents,
                                    BrandAccessService brands, ObjectMapper json, Clock clock) {
         this.tasks = tasks;
         this.monitoring = monitoring;
         this.accounts = accounts;
         this.accountService = accountService;
+        this.deviceAgents = deviceAgents;
         this.brands = brands;
         this.json = json;
         this.clock = clock;
@@ -114,14 +118,12 @@ public class DeviceCollectionService {
         return tasks.answer(actor.enterpriseId(), brand, batch, result).orElseThrow(DeviceCollectionService::notFound);
     }
 
-    @Transactional
-    public Optional<DeviceCollectionLeaseResponse> claim(Viewer actor, long device) {
-        long enterprise = accountService.lockAdmin(actor);
-        if (!tasks.deviceExists(enterprise, device)) {
-            throw notFound();
-        }
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Optional<DeviceCollectionLeaseResponse> claim(long device, String credential,
+                                                        String platformCode, String channelCode) {
+        long enterprise = deviceAgents.lockDevice(device, credential);
         tasks.expire(enterprise, MAX_ATTEMPTS);
-        return tasks.candidate(enterprise, device).map(task -> {
+        return tasks.candidate(enterprise, device, platformCode, channelCode).map(task -> {
             String token = UUID.randomUUID().toString();
             var expires = tasks.claim(enterprise, device, task, token, LEASE_SECONDS);
             return new DeviceCollectionLeaseResponse(task.taskId(), task.batchId(), device, token, expires,
@@ -129,10 +131,10 @@ public class DeviceCollectionService {
         });
     }
 
-    @Transactional
-    public Long complete(Viewer actor, long device, long task, DeviceCollectionResultRequest input) {
-        long enterprise = accountService.lockAdmin(actor);
-        String token = token(input.leaseToken());
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Long complete(long device, String credential, long task, DeviceCollectionResultRequest input) {
+        long enterprise = deviceAgents.lockDevice(device, credential);
+        String token = DeviceAgentService.leaseToken(input.leaseToken());
         var lease = tasks.lease(enterprise, device, task, token).orElseThrow(() -> conflict("任务领取凭证已失效"));
         if ("SUCCEEDED".equals(lease.status()) && input.failure() == null) {
             return tasks.resultId(enterprise, task);
@@ -140,7 +142,9 @@ public class DeviceCollectionService {
         if (!"RUNNING".equals(lease.status()) || !lease.leaseValid()) {
             throw conflict("任务已结束或领取凭证已过期");
         }
-        brands.lockWritableBrand(actor, lease.brandId());
+        if (!monitoring.lockActiveBrand(enterprise, lease.brandId())) {
+            throw conflict("任务品牌已经停用");
+        }
         // 回写时复核绑定和品牌授权，撤销授权后拒绝旧执行者提交结果。
         if (!tasks.eligible(enterprise, lease.brandId(), lease.channelId(), lease.sessionId())) {
             throw conflict("任务会话已停用或品牌授权已撤销");
@@ -179,13 +183,6 @@ public class DeviceCollectionService {
             throw invalid(message);
         }
         return new LinkedHashSet<>(ids);
-    }
-
-    private static String token(String value) {
-        if (value == null || !value.matches("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")) {
-            throw invalid("任务领取凭证格式不正确");
-        }
-        return value;
     }
 
     private static ResponseStatusException invalid(String message) {
