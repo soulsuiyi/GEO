@@ -76,10 +76,10 @@ public class CollectionAccountRepository {
 
     public List<CollectionChannelRow> channels() {
         return db.sql("""
-                SELECT c.id,p.id AS platform_id,p.name AS platform_name,c.code,c.device_type
+                SELECT c.id,p.id AS platform_id,p.name AS platform_name,c.code,c.device_type,c.adapter_code
                 FROM platform_channel c JOIN platform p ON p.id=c.platform_id
                 WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.source_layer='REAL' AND c.device_type IS NOT NULL
-                ORDER BY p.id,c.id
+                ORDER BY p.display_order,p.id,c.display_order,c.id
                 """).query(CollectionChannelRow.class).list();
     }
 
@@ -186,7 +186,7 @@ public class CollectionAccountRepository {
         return db.sql("""
                 SELECT c.id AS channel_id,p.id AS platform_id,p.name AS platform_name,p.code AS platform_code,
                        c.code AS channel_code,
-                       COALESCE((
+                       CASE WHEN c.adapter_code IS NULL THEN 'NO_ADAPTER' ELSE COALESCE((
                            SELECT s.login_status FROM collection_account_brand g
                            JOIN collection_account a ON a.id=g.account_id AND a.enterprise_id=g.enterprise_id
                            JOIN collection_account_session s ON s.account_id=a.id AND s.enterprise_id=a.enterprise_id
@@ -196,10 +196,10 @@ public class CollectionAccountRepository {
                                AND s.login_status IN ('MANUAL_CONFIRMED','VERIFIED')
                                AND d.status='ENABLED' AND d.device_type=c.device_type AND d.agent_credential_hash IS NOT NULL
                            ORDER BY s.login_status='VERIFIED' DESC LIMIT 1
-                       ), 'NO_CONFIRMED_SESSION') AS status
+                       ), 'NO_CONFIRMED_SESSION') END AS status,c.adapter_code
                 FROM platform_channel c JOIN platform p ON p.id=c.platform_id
                 WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.source_layer='REAL' AND c.device_type IS NOT NULL
-                ORDER BY p.id,c.id
+                ORDER BY p.display_order,p.id,c.display_order,c.id
                 """).params(enterprise, brand).query(CollectionChannelAvailabilityRow.class).list();
     }
 }

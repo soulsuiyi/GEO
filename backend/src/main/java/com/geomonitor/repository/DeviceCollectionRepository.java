@@ -36,7 +36,7 @@ public class DeviceCollectionRepository {
             WHERE g.enterprise_id=:enterprise AND a.status='ACTIVE'
               AND s.login_status IN ('MANUAL_CONFIRMED','VERIFIED') AND s.disabled_at IS NULL
               AND d.status='ENABLED' AND d.device_type=c.device_type AND d.agent_credential_hash IS NOT NULL
-              AND c.source_layer='REAL' AND c.enabled=TRUE AND p.enabled=TRUE
+              AND c.source_layer='REAL'
             """;
     private final JdbcClient db;
 
@@ -46,16 +46,18 @@ public class DeviceCollectionRepository {
 
     public boolean eligible(long enterprise, long brand, long channel, Long session) {
         return db.sql("SELECT EXISTS(SELECT 1 " + SESSION_JOINS + READY_SESSION + """
-                 AND g.brand_id=:brand AND c.id=:channel AND (:session IS NULL OR s.id=:session))
+                 AND g.brand_id=:brand AND c.id=:channel
+                 AND ((:session IS NULL AND c.enabled=TRUE AND p.enabled=TRUE AND c.adapter_code IS NOT NULL)
+                     OR s.id=:session))
                 """).param("enterprise", enterprise).param("brand", brand).param("channel", channel)
                 .param("session", session).query(Boolean.class).single();
     }
 
-    public void enqueue(long enterprise, long brand, long batch, long question, long channel, String snapshot) {
+    public void enqueue(long enterprise, long brand, long batch, long question, long channel, String snapshot, String adapterCode) {
         db.sql("""
-                INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,query_params)
-                VALUES (?,?,?,?,?,1,UTC_TIMESTAMP(6),?)
-                """).params(enterprise, brand, batch, question, channel, snapshot).update();
+                INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,query_params,adapter_code)
+                VALUES (?,?,?,?,?,1,UTC_TIMESTAMP(6),?,?)
+                """).params(enterprise, brand, batch, question, channel, snapshot, adapterCode).update();
     }
 
     public List<DeviceBatchTaskRow> tasks(long enterprise, long brand, long batch) {
@@ -169,7 +171,7 @@ public class DeviceCollectionRepository {
     }
 
     public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device, String platform,
-                                                     String channel, String sessionRef) {
+                                                     String channel, String sessionRef, String adapterCode) {
         return db.sql("""
                 SELECT t.id AS task_id,t.batch_id,a.id AS account_id,s.id AS session_id,p.code AS platform_code,
                        c.code AS channel_code,s.session_ref,
@@ -180,12 +182,14 @@ public class DeviceCollectionRepository {
                 """ + READY_SESSION + """
                  AND d.id=:device AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
                  AND t.status IN ('PENDING','RETRY_WAIT','PAUSED')
+                 AND c.enabled=TRUE AND p.enabled=TRUE AND c.adapter_code=t.adapter_code
+                 AND (:adapter IS NULL OR t.adapter_code=:adapter)
                  AND COALESCE(t.next_retry_at,t.scheduled_at)<=UTC_TIMESTAMP(6)
                  AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
                  AND (:ref IS NULL OR s.session_ref=:ref)
-                ORDER BY t.scheduled_at,t.id,s.id LIMIT 1
+                ORDER BY t.scheduled_at,t.id,s.id LIMIT 1 FOR UPDATE
                 """).param("enterprise", enterprise).param("device", device).param("platform", platform)
-                .param("channel", channel).param("ref", sessionRef)
+                .param("channel", channel).param("ref", sessionRef).param("adapter", adapterCode)
                 .query(DeviceTaskCandidateRow.class).optional();
     }
 

@@ -306,10 +306,19 @@ public class MonitoringRepository {
     /** 当前策略使用 API 和历史模拟渠道。真实端设备渠道由企业采集账号模块管理。 */
     public List<MonitoringChannelRow> channels() {
         return db.sql("""
-                SELECT c.id,p.id AS platform_id,p.code AS platform_code,p.name,c.source_layer AS layer FROM platform_channel c
+                SELECT c.id,p.id AS platform_id,p.code AS platform_code,p.name,c.source_layer AS layer,c.adapter_code
+                FROM platform_channel c
                 JOIN platform p ON p.id=c.platform_id
-                WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.device_type IS NULL ORDER BY c.id
+                WHERE c.enabled=TRUE AND p.enabled=TRUE AND c.device_type IS NULL
+                ORDER BY p.display_order,p.id,c.display_order,c.id
                 """).query(MonitoringChannelRow.class).list();
+    }
+
+    public boolean isApiChannelCurrent(long id, String adapterCode) {
+        return db.sql("""
+                SELECT EXISTS(SELECT 1 FROM platform_channel c JOIN platform p ON p.id=c.platform_id
+                    WHERE c.id=? AND c.adapter_code=? AND c.enabled=TRUE AND p.enabled=TRUE AND c.source_layer='API')
+                """).params(id, adapterCode).query(Boolean.class).single();
     }
 
     public Optional<DiagnosisReportRow> report(long enterprise, long brand, long id) {
@@ -342,16 +351,16 @@ public class MonitoringRepository {
 
     /** 保留任务最终状态。每次实际 API 调用单独写入执行尝试。 */
     public long insertApiTask(long enterprise, long brand, long batch, long question, long channel,
-                              LocalDateTime started, LocalDateTime finished, String failure, MonitoringQuestionRow questionSnapshot) {
+                              LocalDateTime started, LocalDateTime finished, String failure, MonitoringQuestionRow questionSnapshot, String adapterCode) {
         String status = failure == null ? "SUCCEEDED" : "API_PLAN_PAUSED".equals(failure) ? "CANCELLED" : "FAILED";
         var key = new GeneratedKeyHolder();
         db.sql("""
                 INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,
-                    status,started_at,completed_at,outcome_code,query_params)
-                VALUES (?,?,?,?,?,1,?,?,?,?,?,JSON_OBJECT('simulated',false,'question',?,'category',?))
+                    status,started_at,completed_at,outcome_code,query_params,adapter_code)
+                VALUES (?,?,?,?,?,1,?,?,?,?,?,JSON_OBJECT('simulated',false,'question',?,'category',?),?)
                 """).param(enterprise).param(brand).param(batch).param(question).param(channel).param(started)
                 .param(status).param(started).param(finished).param(failure == null ? "API_SUCCEEDED" : failure)
-                .param(questionSnapshot.questionText()).param(questionSnapshot.category()).update(key, "id");
+                .param(questionSnapshot.questionText()).param(questionSnapshot.category()).param(adapterCode).update(key, "id");
         return key.getKey().longValue();
     }
 

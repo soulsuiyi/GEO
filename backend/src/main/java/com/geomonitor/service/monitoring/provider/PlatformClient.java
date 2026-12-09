@@ -7,6 +7,9 @@ public interface PlatformClient {
     /** 对应数据库 platform.code。新增供应商时注册同编码的适配器及 API 渠道。 */
     String platformCode();
 
+    /** 稳定实现编码，保存到渠道配置和新建任务。 */
+    default String adapterCode() { return platformCode() + "_API"; }
+
     /** 适配器只接收问题正文，并把供应商响应转换为统一结果。 */
     Response collect(String question);
 

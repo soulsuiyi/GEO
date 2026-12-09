@@ -341,7 +341,7 @@ public class MonitoringService {
                         && repository.sampledRecently(batch.enterprise(), batch.brand(), batch.planId(),
                                 question.id(), channel.id())) continue;
                 var started = now();
-                var sample = strategy.collect(channel, question, input.facts(), () -> apiStopReason(batch));
+                var sample = strategy.collect(channel, question, input.facts(), () -> apiStopReason(batch, channel));
                 var finished = now();
 
                 // 每条外部采样独立回写。先复核企业和品牌仍启用，再保存本条任务与结果。
@@ -386,7 +386,7 @@ public class MonitoringService {
 
         // 调用失败仍有任务和尝试记录，报告可以保留被选中但没有回答的平台。
         long task = repository.insertApiTask(batch.enterprise(), batch.brand(), batch.id(), input.question().id(),
-                channel.id(), started, finished, sample.failure(), input.question());
+                channel.id(), started, finished, sample.failure(), input.question(), channel.adapterCode());
         int attemptNo = 1;
         for (var attempt : sample.attempts()) {
             repository.insertApiAttempt(task, attemptNo++, attempt.startedAt(), attempt.finishedAt(), attempt.failure());
@@ -400,7 +400,8 @@ public class MonitoringService {
         }
     }
 
-    private String apiStopReason(CollectionBatch batch) {
+    private String apiStopReason(CollectionBatch batch, MonitoringChannelRow channel) {
+        if (!repository.isApiChannelCurrent(channel.id(), channel.adapterCode())) return "API_CHANNEL_DISABLED";
         if (batch.planId() != null && !repository.isPlanActive(batch.enterprise(), batch.brand(), batch.planId())) {
             return "API_PLAN_PAUSED";
         }

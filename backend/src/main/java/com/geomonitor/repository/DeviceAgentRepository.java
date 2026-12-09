@@ -51,7 +51,7 @@ public class DeviceAgentRepository {
                 JOIN collection_account a ON a.id=s.account_id AND a.enterprise_id=s.enterprise_id AND a.status='ACTIVE'
                 JOIN collection_device d ON d.id=s.device_id AND d.enterprise_id=s.enterprise_id AND d.status='ENABLED'
                 JOIN platform_channel c ON c.id=s.channel_id AND c.platform_id=a.platform_id
-                    AND c.device_type=d.device_type AND c.source_layer='REAL' AND c.enabled=TRUE
+                    AND c.device_type=d.device_type AND c.source_layer='REAL' AND c.enabled=TRUE AND c.adapter_code IS NOT NULL
                 JOIN platform p ON p.id=c.platform_id AND p.enabled=TRUE
                 SET s.probe_requested_at=UTC_TIMESTAMP(6),s.probe_token=NULL
                 WHERE s.enterprise_id=? AND s.account_id=? AND s.id=? AND s.disabled_at IS NULL
@@ -62,15 +62,16 @@ public class DeviceAgentRepository {
     }
 
     public Optional<DeviceLoginProbeRow> pendingProbe(long enterprise, long device, String platform,
-                                                      String channel, String sessionRef) {
+                                                      String channel, String sessionRef, String adapterCode) {
         return db.sql(PROBE_FIELDS + PROBE_SESSIONS + """
                 AND s.probe_requested_at>=TIMESTAMPADD(MINUTE,-15,UTC_TIMESTAMP(6))
                 AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
                 AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
+                AND c.adapter_code IS NOT NULL AND (:adapter IS NULL OR c.adapter_code=:adapter)
                 AND (:ref IS NULL OR s.session_ref=:ref)
                 ORDER BY s.probe_requested_at,s.id LIMIT 1
                 """).param("enterprise", enterprise).param("device", device).param("platform", platform)
-                .param("channel", channel).param("ref", sessionRef)
+                .param("channel", channel).param("ref", sessionRef).param("adapter", adapterCode)
                 .query(DeviceLoginProbeRow.class).optional();
     }
 

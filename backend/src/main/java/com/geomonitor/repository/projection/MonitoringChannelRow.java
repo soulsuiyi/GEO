@@ -8,5 +8,6 @@ package com.geomonitor.repository.projection;
  * @param platformCode {@code platform.code}，用于路由至对应的模型服务。
  * @param name {@code platform.name}，供页面展示的名称。
  * @param layer {@code platform_channel.source_layer}，来源层，API 为接口采集，REAL 为真实端采集。
+ * @param adapterCode {@code platform_channel.adapter_code}，本次可用的注册实现编码，可空。
  */
-public record MonitoringChannelRow(long id, long platformId, String platformCode, String name, String layer) {}
+public record MonitoringChannelRow(long id, long platformId, String platformCode, String name, String layer, String adapterCode) {}

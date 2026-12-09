@@ -76,7 +76,7 @@ public class DeviceCollectionService {
         brands.lockWritableBrand(actor, brand);
         var channelIds = selected(input.channelIds(), MAX_CHANNELS, "请选择有效的真实端渠道");
         var questionIds = selected(input.questionIds(), MAX_QUESTIONS, "请选择有效的已确认问题");
-        var channels = accounts.channels().stream().collect(Collectors.toMap(CollectionChannelRow::id, Function.identity()));
+        var channels = accounts.channels().stream().filter(channel -> channel.adapterCode() != null).collect(Collectors.toMap(CollectionChannelRow::id, Function.identity()));
         var questions = monitoring.selectedQuestions(enterprise, brand, questionIds).stream()
                 .collect(Collectors.toMap(MonitoringQuestionRow::id, Function.identity()));
         if (!questions.keySet().containsAll(questionIds)) {
@@ -103,7 +103,7 @@ public class DeviceCollectionService {
             snapshot.put("facts", monitoring.activeFacts(enterprise, brand, questionId));
             String serialized = write(snapshot);
             for (long channel : channelIds) {
-                tasks.enqueue(enterprise, brand, batch, questionId, channel, serialized);
+                tasks.enqueue(enterprise, brand, batch, questionId, channel, serialized, channels.get(channel).adapterCode());
             }
         }
         return batch;
@@ -153,10 +153,11 @@ public class DeviceCollectionService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<DeviceCollectionLeaseResponse> claim(long device, String credential,
-                                                        String platformCode, String channelCode, String sessionRef) {
+                                                        String platformCode, String channelCode, String sessionRef,
+                                                        String adapterCode) {
         long enterprise = deviceAgents.lockDevice(device, credential);
         tasks.expire(enterprise, MAX_ATTEMPTS);
-        return tasks.candidate(enterprise, device, platformCode, channelCode, sessionRef).map(task -> {
+        return tasks.candidate(enterprise, device, platformCode, channelCode, sessionRef, adapterCode).map(task -> {
             String token = UUID.randomUUID().toString();
             var expires = tasks.claim(enterprise, device, task, token, LEASE_SECONDS);
             return new DeviceCollectionLeaseResponse(task.taskId(), task.batchId(), device, token, expires,

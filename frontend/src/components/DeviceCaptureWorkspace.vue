@@ -30,10 +30,9 @@ const statuses = {
 const outcomes = {
   LOGIN_REQUIRED: '登录失效', TEMPORARY_FAILURE: '暂时无法采集',
   PERMANENT_FAILURE: '本次采集失败', LEASE_EXPIRED: '设备执行超时',
+  CHANNEL_REBOUND: '渠道已更换采集实现',
 }
-const deviceChannels = computed(() => props.channels.filter(channel =>
-  channel.channelCode === 'DESKTOP_WINDOWS'
-    || (['WEB', 'APP_ANDROID', 'APP_IOS'].includes(channel.channelCode) && channel.platformCode === 'DEEPSEEK')))
+const deviceChannels = computed(() => props.channels.filter(channel => channel.adapterCode))
 const summaries = computed(() => {
   const groups = new Map()
   for (const row of rows.value) {

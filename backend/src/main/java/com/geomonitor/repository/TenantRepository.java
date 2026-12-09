@@ -132,7 +132,7 @@ public class TenantRepository {
                 .param(enterpriseId).query(Long.class).optional();
     }
 
-    public void audit(long enterprise, Long brand, long userId, String action, String type, long target, String traceId) {
+    public void audit(Long enterprise, Long brand, long userId, String action, String type, long target, String traceId) {
         db.sql("""
                 INSERT INTO operation_audit(enterprise_id,brand_id,actor_user_id,action,object_type,object_id,outcome,trace_id)
                 VALUES (:enterprise,:brand,:actor,:action,:type,:target,'SUCCESS',:trace)

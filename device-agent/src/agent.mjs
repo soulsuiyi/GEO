@@ -6,16 +6,17 @@ import { windowsDesktop } from './providers/windows-desktop.mjs'
 
 // 适配器以服务端 UTC expiresAt 为硬截止，并预留回写时间。诊断只返回标准代码。
 const adapters = {
-  WEB: deepSeekWeb,
-  APP_ANDROID: deepSeekAndroid,
-  APP_IOS: deepSeekIos,
-  DESKTOP_WINDOWS: windowsDesktop,
+  WEB: { code: 'DEEPSEEK_WEB', create: deepSeekWeb },
+  APP_ANDROID: { code: 'DEEPSEEK_APP_ANDROID', create: deepSeekAndroid },
+  APP_IOS: { code: 'DEEPSEEK_APP_IOS', create: deepSeekIos },
+  DESKTOP_WINDOWS: { code: 'WINDOWS_UI_AUTOMATION', create: windowsDesktop },
 }
 
 async function main() {
   const channel = process.env.GEO_AGENT_CHANNEL || 'WEB'
   if (!Object.hasOwn(adapters, channel)) throw new Error('采集进程暂未支持该渠道')
-  const adapter = await adapters[channel](process.env)
+  const implementation = adapters[channel]
+  const adapter = await implementation.create(process.env)
   if (process.argv[2] === '--login') {
     if (!adapter.login) throw new Error('请直接在目标设备上的客户端中完成登录')
     await adapter.login(process.argv[3])
@@ -36,6 +37,7 @@ async function main() {
 
   const base = new URL('/api/v1/device-agent/' + deviceId + '/', server)
   const capability = new URLSearchParams({ platformCode: adapter.platformCode, channelCode: adapter.channelCode })
+  capability.set('adapterCode', implementation.code)
   if (adapter.sessionRef) capability.set('sessionRef', adapter.sessionRef)
   async function request(path, method, data) {
     const response = await fetch(new URL(path, base), {

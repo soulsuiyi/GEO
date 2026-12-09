@@ -38,8 +38,8 @@ final class ApiCollectionStrategy implements CollectionStrategy {
 
     ApiCollectionStrategy(List<PlatformClient> clients, @Value("${GEO_REAL_API_ENABLED:false}") boolean enabled,
                           @Value("${GEO_API_RETRIES:1}") int retries) {
-        // 平台编码是唯一的路由键，重复注册会在启动时暴露配置错误。
-        this.clients = clients.stream().collect(Collectors.toUnmodifiableMap(PlatformClient::platformCode, Function.identity()));
+        // 实现编码是唯一的路由键，重复注册会在启动时暴露配置错误。
+        this.clients = clients.stream().collect(Collectors.toUnmodifiableMap(PlatformClient::adapterCode, Function.identity()));
         this.enabled = enabled;
         this.retries = Math.max(0, Math.min(3, retries));
     }
@@ -58,7 +58,8 @@ final class ApiCollectionStrategy implements CollectionStrategy {
 
     @Override
     public boolean supports(MonitoringChannelRow channel) {
-        return "API".equals(channel.layer()) && clients.containsKey(channel.platformCode());
+        return "API".equals(channel.layer()) && channel.adapterCode() != null
+                && clients.containsKey(channel.adapterCode());
     }
 
     @Override
@@ -76,7 +77,7 @@ final class ApiCollectionStrategy implements CollectionStrategy {
     public CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question,
                                     List<MonitoringFactRow> facts, Supplier<String> stopReason) {
         var attempts = new ArrayList<CollectionSample.Attempt>();
-        var client = clients.get(channel.platformCode());
+        var client = clients.get(channel.adapterCode());
         for (int retry = 0; ; retry++) {
             String stopped = stopReason.get();
             if (stopped != null) {

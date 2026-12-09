@@ -66,7 +66,7 @@ public class CollectionAccountService {
 
     public List<CollectionChannelRow> channels(Viewer actor) {
         requireAdmin(actor);
-        return repository.channels();
+        return repository.channels().stream().filter(channel -> channel.adapterCode() != null).toList();
     }
 
     public List<CollectionDeviceRow> devices(Viewer actor) {
@@ -134,7 +134,7 @@ public class CollectionAccountService {
     public void bind(Viewer actor, long id, CollectionSessionRequest input) {
         long enterprise = lockAdmin(actor);
         CollectionAccount current = account(enterprise, id);
-        var channel = repository.channels().stream()
+        var channel = channels(actor).stream()
                 .filter(item -> item.id() == input.channelId() && item.platformId() == current.platformId())
                 .findFirst().orElseThrow(() -> invalid("渠道不属于当前平台或尚未启用"));
         var device = repository.devices(enterprise).stream().filter(item -> item.id() == input.deviceId())

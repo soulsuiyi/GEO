@@ -6,6 +6,7 @@ import { request } from './api/request.js'
 import BrandWorkspace from './components/BrandWorkspace.vue'
 import MonitoringWorkspace from './components/MonitoringWorkspace.vue'
 import CollectionAccountWorkspace from './components/CollectionAccountWorkspace.vue'
+import PlatformConfigWorkspace from './components/PlatformConfigWorkspace.vue'
 
 const profile = ref(null)
 const accessToken = ref('')
@@ -23,7 +24,9 @@ const roles = {
 }
 const memberRoles = ['VIEWER', 'OPERATOR', 'REVIEWER', 'ENTERPRISE_ADMIN']
 const navigation = computed(() => {
-  if (profile.value?.role === 'PLATFORM_ADMIN') return [{ id: 'enterprises', name: '企业管理' }]
+  if (profile.value?.role === 'PLATFORM_ADMIN') return [
+    { id: 'enterprises', name: '企业管理' }, { id: 'platform-config', name: '平台与渠道配置' },
+  ]
   return [
     { id: 'diagnosis', name: 'AI 可见度诊断' },
     { id: 'monitoring', name: 'GEO 效果监测' },
@@ -47,7 +50,7 @@ function authorized() {
 }
 
 async function loadRows() {
-  if (brandWorkspace.value || monitoringWorkspace.value || page.value === 'collection-accounts') return
+  if (brandWorkspace.value || monitoringWorkspace.value || ['collection-accounts', 'platform-config'].includes(page.value)) return
   rows.value = (await request.get(endpoint.value, authorized())).data
 }
 
@@ -184,6 +187,9 @@ onMounted(async () => {
     </nav>
     <main v-if="monitoringWorkspace" class="workspace">
       <MonitoringWorkspace :key="profile.enterpriseId + ':' + page" :kind="page" :role="profile.role" :config="authorized()" />
+    </main>
+    <main v-else-if="page === 'platform-config'" class="workspace">
+      <PlatformConfigWorkspace :config="authorized()" />
     </main>
     <main v-else-if="page === 'collection-accounts'" class="workspace">
       <CollectionAccountWorkspace :key="profile.enterpriseId" :config="authorized()" />
