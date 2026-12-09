@@ -1,0 +1,185 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ElButton } from 'element-plus'
+import { request } from '../api/request.js'
+import { channelLabel } from '../collectionChannels.js'
+
+const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
+const base = '/brands/' + props.brand + '/device-collection-batches'
+const batches = ref([])
+const questions = ref([])
+const selectedQuestions = ref([])
+const selectedChannels = ref([])
+const batchId = ref(null)
+const rows = ref([])
+const result = ref(null)
+const image = ref('')
+const error = ref('')
+const busy = ref(false)
+let mounted = true
+const statuses = {
+  PENDING: '待领取', RUNNING: '采集中', SUCCEEDED: '成功', FAILED: '失败',
+  RETRY_WAIT: '等待重试', PAUSED: '已暂停', CANCELLED: '已取消',
+}
+const outcomes = {
+  LOGIN_REQUIRED: '登录失效', TEMPORARY_FAILURE: '暂时无法采集',
+  PERMANENT_FAILURE: '本次采集失败', LEASE_EXPIRED: '设备执行超时',
+}
+const webChannels = computed(() => props.channels.filter(channel =>
+  channel.channelCode === 'WEB' && channel.platformCode === 'DEEPSEEK'))
+const isReady = channel => ['VERIFIED', 'MANUAL_CONFIRMED'].includes(channel.status)
+const summaries = computed(() => {
+  const groups = new Map()
+  for (const row of rows.value) {
+    const key = row.platformCode + ' ' + channelLabel(row.channelCode)
+    const counts = groups.get(key) ?? { key, total: 0, done: 0, failed: 0 }
+    counts.total++
+    if (row.status === 'SUCCEEDED') counts.done++
+    if (row.status === 'FAILED') counts.failed++
+    groups.set(key, counts)
+  }
+  return [...groups.values()]
+})
+
+async function run(action) {
+  if (busy.value) return
+  error.value = ''
+  busy.value = true
+  try {
+    await action()
+  } catch (failure) {
+    error.value = ({
+      400: '请检查所选题目和渠道。',
+      401: '登录已过期，请重新登录。',
+      403: '当前用户无权执行此操作。',
+      404: '批次或证据不存在。',
+      409: '所选渠道缺少可用的已授权设备会话，请刷新渠道状态后重试。',
+    })[failure.response?.status] ?? '操作失败，请稍后重试。'
+  } finally {
+    busy.value = false
+  }
+}
+
+function closeResult() {
+  if (image.value) URL.revokeObjectURL(image.value)
+  image.value = ''
+  result.value = null
+}
+
+async function loadBatches() {
+  batches.value = (await request.get(base, props.config)).data
+}
+
+async function loadBatch(id) {
+  const response = await request.get(base + '/' + id, props.config)
+  closeResult()
+  batchId.value = id
+  rows.value = response.data
+}
+
+function submit() {
+  run(async () => {
+    const { data } = await request.post(base, {
+      questionIds: selectedQuestions.value,
+      channelIds: selectedChannels.value,
+    }, props.config)
+    await Promise.all([loadBatches(), loadBatch(data.batchId)])
+  })
+}
+
+function showResult(row) {
+  run(async () => {
+    const path = base + '/' + batchId.value + '/results/' + row.resultId
+    closeResult()
+    result.value = (await request.get(path, props.config)).data
+    if (result.value.screenshot) {
+      const { data } = await request.get(path + '/screenshot', { ...props.config, responseType: 'blob' })
+      if (mounted) image.value = URL.createObjectURL(data)
+    }
+  })
+}
+
+onMounted(() => run(async () => {
+  await loadBatches()
+  if (props.admin) {
+    const { data } = await request.get('/brands/' + props.brand + '/questions', props.config)
+    questions.value = data.filter(row => row.status === 'ACTIVE' && row.confirmedAt)
+  }
+}))
+onBeforeUnmount(() => {
+  mounted = false
+  closeResult()
+})
+</script>
+
+<template>
+  <details class="device-collection">
+    <summary>网页采集与渠道结果</summary>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <form v-if="admin" class="capture-form" @submit.prevent="submit">
+      <fieldset :disabled="busy">
+        <legend>网页渠道</legend>
+        <label v-for="channel in webChannels" :key="channel.channelId">
+          <input v-model="selectedChannels" type="checkbox" :value="channel.channelId" :disabled="!isReady(channel)">
+          {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}
+          <small v-if="!isReady(channel)">待联调或无可用会话</small>
+        </label>
+      </fieldset>
+      <label>已确认问题
+        <select v-model="selectedQuestions" multiple size="4" :disabled="busy" required>
+          <option v-for="question in questions" :key="question.id" :value="question.id">{{ question.questionText }}</option>
+        </select>
+      </label>
+      <ElButton type="primary" native-type="submit" :disabled="busy || !selectedChannels.length || !selectedQuestions.length">
+        创建网页采集批次
+      </ElButton>
+    </form>
+    <div class="capture-actions">
+      <strong>最近批次</strong>
+      <ElButton :disabled="busy" @click="run(async () => { await loadBatches(); if (batchId) await loadBatch(batchId) })">刷新</ElButton>
+    </div>
+    <ul v-if="batches.length">
+      <li v-for="batch in batches" :key="batch.id">
+        <ElButton link type="primary" :disabled="busy" @click="run(() => loadBatch(batch.id))">批次 {{ batch.id }}</ElButton>
+        {{ batch.createdAt.replace('T', ' ') }} · {{ batch.total }} 条，成功 {{ batch.succeeded }}，失败 {{ batch.failed }}
+      </li>
+    </ul>
+    <p v-else>暂无网页采集批次。</p>
+    <section v-if="batchId">
+      <h3>批次 {{ batchId }} 的渠道结果</h3>
+      <ul>
+        <li v-for="group in summaries" :key="group.key">
+          {{ group.key }} · {{ group.total }} 条，成功 {{ group.done }}，失败 {{ group.failed }}
+        </li>
+      </ul>
+      <table v-if="rows.length">
+        <thead><tr><th>平台与渠道</th><th>问题</th><th>状态</th><th>证据</th></tr></thead>
+        <tbody><tr v-for="row in rows" :key="row.taskId">
+          <td>{{ row.platformCode }} {{ channelLabel(row.channelCode) }}</td>
+          <td>{{ row.question }}</td>
+          <td>{{ statuses[row.status] }}<small v-if="outcomes[row.outcomeCode]"> · {{ outcomes[row.outcomeCode] }}</small></td>
+          <td><ElButton v-if="row.resultId" link type="primary" :disabled="busy" @click="showResult(row)">查看</ElButton></td>
+        </tr></tbody>
+      </table>
+    </section>
+    <section v-if="result" class="capture-evidence">
+      <div class="capture-actions"><h3>回答与证据</h3><ElButton @click="closeResult">关闭</ElButton></div>
+      <p class="capture-answer">{{ result.answer }}</p>
+      <ul v-if="result.citations.length">
+        <li v-for="citation in result.citations" :key="citation.url">
+          <a :href="citation.url" target="_blank" rel="noopener noreferrer">{{ citation.snippet || citation.url }}</a>
+        </li>
+      </ul>
+      <img v-if="image" :src="image" alt="本轮网页回答截图">
+    </section>
+  </details>
+</template>
+
+<style scoped>
+.device-collection { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d6deeb; }
+.capture-form, .capture-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.capture-form label { display: flex; gap: 6px; }
+.capture-evidence { margin-top: 12px; }
+.capture-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.capture-evidence img { max-width: 100%; }
+</style>

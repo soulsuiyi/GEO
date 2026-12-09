@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
 import { channelLabel } from '../collectionChannels.js'
+import DeviceCaptureWorkspace from './DeviceCaptureWorkspace.vue'
 
 const props=defineProps({kind:String,role:String,config:Object})
 const brands=ref([])
@@ -172,7 +173,6 @@ onMounted(()=>run(async()=>{
     </div>
     <details v-if="realChannels.length" class="platform-options">
       <summary>真实端渠道准备状态</summary>
-      <p>真实端自动采集接入后开放选择。</p>
       <ul>
         <li v-for="channel in realChannels" :key="channel.channelId">
           {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}：
@@ -181,6 +181,8 @@ onMounted(()=>run(async()=>{
         </li>
       </ul>
     </details>
+    <DeviceCaptureWorkspace :key="brand" :brand="brand" :channels="realChannels"
+      :admin="role === 'ENTERPRISE_ADMIN'" :config="config" />
     <fieldset v-if="writer && isDiagnosis && options.platforms.length" class="platform-options" :disabled="busy">
       <legend>检测平台</legend>
       <label v-for="platform in options.platforms" :key="platform.id">

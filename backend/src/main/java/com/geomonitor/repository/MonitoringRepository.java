@@ -345,7 +345,7 @@ public class MonitoringRepository {
     }
 
     /** 保存实际返回的引用，初始状态为待核验。 */
-    public void insertApiCitation(long result, int sequence, String url, String snippet) {
+    public void insertCitation(long result, int sequence, String url, String snippet) {
         db.sql("""
                 INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status)
                 VALUES (:result,:sequence,:url,:snippet,'PENDING')

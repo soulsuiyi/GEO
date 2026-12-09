@@ -40,7 +40,7 @@ async function main() {
     return response.json()
   }
 
-  // 按平台与渠道声明能力。当前进程只领取会话验证，据此校验真实设备登录状态。
+  // 优先处理登录验证。网页采集所需的定位配置齐备后，才领取问答任务。
   do {
     try {
       const probe = await request('login-probes/claim?' + capability, 'POST')
@@ -48,6 +48,13 @@ async function main() {
         const outcome = await adapter.verify(probe.sessionRef)
         await request('login-probes/' + probe.sessionId + '/result', 'PUT', { probeToken: probe.probeToken, outcome })
         console.log('登录验证已记录', probe.sessionId, outcome)
+      } else if (adapter.canCollect) {
+        const task = await request('tasks/claim?' + capability, 'POST')
+        if (task) {
+          const result = await adapter.collect(task.sessionRef, task.question)
+          await request('tasks/' + task.taskId + '/result', 'PUT', { ...result, leaseToken: task.leaseToken })
+          console.log('采集结果已记录', task.taskId, result.failure ?? 'SUCCEEDED')
+        }
       }
     } catch (error) {
       if (once || error.fatal) throw error

@@ -3,6 +3,7 @@ package com.geomonitor.repository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.nio.charset.StandardCharsets;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -10,6 +11,8 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 import com.geomonitor.repository.projection.DeviceBatchTaskRow;
+import com.geomonitor.repository.projection.DeviceBatchRow;
+import com.geomonitor.dto.DeviceCaptureCitation;
 import com.geomonitor.repository.projection.DeviceTaskCandidateRow;
 import com.geomonitor.repository.projection.DeviceTaskLeaseRow;
 
@@ -53,7 +56,8 @@ public class DeviceCollectionRepository {
 
     public List<DeviceBatchTaskRow> tasks(long enterprise, long brand, long batch) {
         return db.sql("""
-                SELECT t.id AS task_id,t.question_id,p.code AS platform_code,c.code AS channel_code,
+                SELECT t.id AS task_id,t.question_id,t.query_params->>'$.question' AS question,
+                       p.code AS platform_code,c.code AS channel_code,
                        t.status,t.outcome_code,r.id AS result_id
                 FROM monitor_task t JOIN platform_channel c ON c.id=t.channel_id
                 JOIN platform p ON p.id=c.platform_id
@@ -61,6 +65,17 @@ public class DeviceCollectionRepository {
                 WHERE t.enterprise_id=? AND t.brand_id=? AND t.batch_id=? AND c.device_type IS NOT NULL
                 ORDER BY t.id
                 """).params(enterprise, brand, batch).query(DeviceBatchTaskRow.class).list();
+    }
+
+    public List<DeviceBatchRow> batches(long enterprise, long brand) {
+        return db.sql("""
+                SELECT b.id,b.created_at,COUNT(*) AS total,
+                    SUM(t.status='SUCCEEDED') AS succeeded,SUM(t.status='FAILED') AS failed
+                FROM monitor_batch b JOIN monitor_task t ON t.batch_id=b.id
+                    AND t.enterprise_id=b.enterprise_id AND t.brand_id=b.brand_id
+                WHERE b.enterprise_id=? AND b.brand_id=? AND b.platform_snapshot->>'$.mode'='REAL_DEVICE'
+                GROUP BY b.id,b.created_at ORDER BY b.id DESC LIMIT 20
+                """).params(enterprise, brand).query(DeviceBatchRow.class).list();
     }
 
     public Optional<String> answer(long enterprise, long brand, long batch, long result) {
@@ -71,6 +86,45 @@ public class DeviceCollectionRepository {
                 WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=? AND r.id=?
                     AND r.source_layer='REAL' AND c.device_type IS NOT NULL
                 """).params(enterprise, brand, batch, result).query(String.class).optional();
+    }
+
+    public List<DeviceCaptureCitation> citations(long result) {
+        return db.sql("""
+                SELECT source_url AS url,cited_snippet AS snippet FROM monitor_citation
+                WHERE result_id=? ORDER BY sequence_no
+                """).param(result).query(DeviceCaptureCitation.class).list();
+    }
+
+    public boolean hasScreenshot(long enterprise, long brand, long result) {
+        return db.sql("""
+                SELECT EXISTS(SELECT 1 FROM monitor_result_file l JOIN file_asset f ON f.id=l.file_id
+                    AND f.enterprise_id=l.enterprise_id AND f.brand_id=l.brand_id
+                    WHERE l.enterprise_id=? AND l.brand_id=? AND l.result_id=?
+                    AND f.status='READY' AND f.content_type='image/png' AND f.inline_content IS NOT NULL)
+                """).params(enterprise, brand, result).query(Boolean.class).single();
+    }
+
+    public Optional<byte[]> screenshot(long enterprise, long brand, long result) {
+        return db.sql("""
+                SELECT f.inline_content FROM monitor_result_file l JOIN file_asset f ON f.id=l.file_id
+                    AND f.enterprise_id=l.enterprise_id AND f.brand_id=l.brand_id
+                WHERE l.enterprise_id=? AND l.brand_id=? AND l.result_id=?
+                    AND f.status='READY' AND f.content_type='image/png' AND f.inline_content IS NOT NULL
+                ORDER BY f.id LIMIT 1
+                """).params(enterprise, brand, result).query((rs, row) -> rs.getBytes(1)).optional();
+    }
+
+    /** 附件和结果在同一事务内保存，失败时整次回写可重试。 */
+    public void saveScreenshot(long enterprise, long brand, long result, byte[] png) {
+        var key = new GeneratedKeyHolder();
+        byte[] objectKey = ("device-captures/" + result + ".png").getBytes(StandardCharsets.UTF_8);
+        db.sql("""
+                INSERT INTO file_asset(enterprise_id,brand_id,object_key,display_name,content_type,size_bytes,inline_content)
+                VALUES (:enterprise,:brand,:key,'capture.png','image/png',:size,:png)
+                """).param("enterprise", enterprise).param("brand", brand).param("key", objectKey)
+                .param("size", png.length).param("png", png).update(key, "id");
+        db.sql("INSERT INTO monitor_result_file(enterprise_id,brand_id,result_id,file_id) VALUES (?,?,?,?)")
+                .params(enterprise, brand, result, key.getKey().longValue()).update();
     }
 
     public Optional<DeviceTaskCandidateRow> candidate(long enterprise, long device, String platform, String channel) {

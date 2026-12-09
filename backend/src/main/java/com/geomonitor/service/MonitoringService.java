@@ -325,7 +325,7 @@ public class MonitoringService {
                 write(Map.of("simulated", false, "channelId", channel.id())), sample.answer(), sample.model(), finished);
         int sequence = 1;
         for (var citation : sample.citations()) {
-            repository.insertApiCitation(result, sequence++, citation.url(), citation.snippet());
+            repository.insertCitation(result, sequence++, citation.url(), citation.snippet());
         }
     }
 

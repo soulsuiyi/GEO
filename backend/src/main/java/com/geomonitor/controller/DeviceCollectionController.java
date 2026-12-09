@@ -5,11 +5,15 @@ import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import com.geomonitor.dto.DeviceCollectionBatchRequest;
+import com.geomonitor.dto.DeviceCaptureResultResponse;
+import com.geomonitor.repository.projection.DeviceBatchRow;
 import com.geomonitor.repository.projection.DeviceBatchTaskRow;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.DeviceCollectionService;
@@ -38,10 +42,23 @@ public class DeviceCollectionController {
         return collection.batch(auth.current(jwt), brandId, batchId);
     }
 
+    @GetMapping("/brands/{brandId}/device-collection-batches")
+    public List<DeviceBatchRow> batches(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
+        return collection.batches(auth.current(jwt), brandId);
+    }
+
     @GetMapping("/brands/{brandId}/device-collection-batches/{batchId}/results/{resultId}")
-    public Map<String, String> answer(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+    public DeviceCaptureResultResponse result(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
                                       @PathVariable long batchId, @PathVariable long resultId) {
-        return Map.of("answer", collection.answer(auth.current(jwt), brandId, batchId, resultId));
+        return collection.result(auth.current(jwt), brandId, batchId, resultId);
+    }
+
+    @GetMapping(value = "/brands/{brandId}/device-collection-batches/{batchId}/results/{resultId}/screenshot",
+            produces = MediaType.IMAGE_PNG_VALUE)
+    public ResponseEntity<byte[]> screenshot(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+                                             @PathVariable long batchId, @PathVariable long resultId) {
+        byte[] png = collection.screenshot(auth.current(jwt), brandId, batchId, resultId);
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).cacheControl(CacheControl.noStore()).body(png);
     }
 
 }

@@ -181,7 +181,8 @@ public class CollectionAccountRepository {
     public List<CollectionChannelAvailabilityResponse> availability(long enterprise, long brand) {
         // 仅返回渠道级摘要，品牌运营成员无法读取具体账号和会话。
         return db.sql("""
-                SELECT c.id AS channel_id,p.id AS platform_id,p.name AS platform_name,c.code AS channel_code,
+                SELECT c.id AS channel_id,p.id AS platform_id,p.name AS platform_name,p.code AS platform_code,
+                       c.code AS channel_code,
                        COALESCE((
                            SELECT s.login_status FROM collection_account_brand g
                            JOIN collection_account a ON a.id=g.account_id AND a.enterprise_id=g.enterprise_id
