@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './components/WorkspaceSelect.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton, ElTag, ElOption } from 'element-plus'
 import { request } from './api/request.js'
 import BrandWorkspace from './components/BrandWorkspace.vue'
 import MonitoringWorkspace from './components/MonitoringWorkspace.vue'
@@ -95,8 +96,7 @@ async function signIn() {
   })
 }
 
-function switchEnterprise(event) {
-  const enterpriseId = Number(event.target.value)
+function switchEnterprise(enterpriseId) {
   if (enterpriseId === profile.value.enterpriseId) return
   launch(async () => acceptToken(await request.post('/auth/switch-enterprise', { enterpriseId }, authorized())))
 }
@@ -160,9 +160,9 @@ onMounted(async () => {
   <header class="header">
     <strong>GEO Monitor</strong>
     <div v-if="profile" class="account">
-      <select v-if="profile.memberships.length > 1" aria-label="切换企业" :value="profile.enterpriseId" :disabled="busy" @change="switchEnterprise">
-        <option v-for="membership in profile.memberships" :key="membership.id" :value="membership.id">{{ membership.name }}</option>
-      </select>
+      <WorkspaceSelect v-if="profile.memberships.length > 1" aria-label="切换企业" :model-value="profile.enterpriseId" :disabled="busy" @change="switchEnterprise">
+        <ElOption v-for="membership in profile.memberships" :key="membership.id" :value="membership.id" :label="membership.name" />
+      </WorkspaceSelect>
       <span v-else-if="activeEnterprise">{{ activeEnterprise.name }}</span>
       <span>{{ roles[profile.role] }}</span>
       <ElButton :disabled="busy" @click="signOut">退出</ElButton>
@@ -205,12 +205,12 @@ onMounted(async () => {
         <label v-if="page === 'brands'">主营地域<input v-model="form.mainRegion" maxlength="150"></label>
         <label v-if="editing === 'new' && page !== 'brands'">{{ page === 'enterprises' ? '初始管理员账号' : '成员账号' }}<input v-model="form.loginName" autocomplete="off" maxlength="128" required></label>
         <label v-if="editing === 'new' && page !== 'brands'">初始密码<input v-model="form.password" type="password" autocomplete="new-password" minlength="12" required></label>
-        <label v-if="page === 'members'">角色<select v-model="form.role">
-          <option v-for="role in memberRoles" :key="role" :value="role">{{ roles[role] }}</option>
-        </select></label>
-        <label v-if="editing !== 'new'">状态<select v-model="form.status">
-          <option value="ACTIVE">启用</option><option value="DISABLED">停用</option>
-        </select></label>
+        <label v-if="page === 'members'">角色<WorkspaceSelect v-model="form.role" aria-label="角色">
+          <ElOption v-for="role in memberRoles" :key="role" :value="role" :label="roles[role]" />
+        </WorkspaceSelect></label>
+        <label v-if="editing !== 'new'">状态<WorkspaceSelect v-model="form.status" aria-label="状态">
+          <ElOption value="ACTIVE" label="启用" /><ElOption value="DISABLED" label="停用" />
+        </WorkspaceSelect></label>
         <div class="actions">
           <ElButton type="primary" native-type="submit" :loading="busy">保存</ElButton>
           <ElButton :disabled="busy" @click="editing = null; form.password = ''">取消</ElButton>
@@ -243,8 +243,8 @@ body { margin: 0; color: #172238; background: #f5f7fb; font: 15px system-ui, san
 .login { max-width: 440px; margin: 10vh auto; padding: 30px; background: white; border: 1px solid #e0e7f1; border-radius: 14px; }
 h1 { margin: 0 0 18px; font-size: 25px; }
 label { display: grid; gap: 6px; margin-bottom: 14px; color: #324666; font-size: 14px; }
-input, select { min-height: 36px; padding: 7px 10px; border: 1px solid #c9d4e4; border-radius: 6px; color: #172238; background: white; font: inherit; }
-input:focus, select:focus, button:focus-visible { outline: 2px solid #3863d6; outline-offset: 2px; }
+input:not(.el-select__input) { min-height: 36px; padding: 7px 10px; border: 1px solid #c9d4e4; border-radius: 6px; color: #172238; background: white; font: inherit; }
+input:not(.el-select__input):focus, button:focus-visible { outline: 2px solid #3863d6; outline-offset: 2px; }
 .layout { display: grid; grid-template-columns: 206px minmax(0, 1fr); min-height: calc(100vh - 64px); }
 nav { background: #14203a; padding: 20px 14px; }
 nav button { text-align: left; width: 100%; padding: 11px 12px; border: 0; border-radius: 7px; margin: 3px 0; color: #dbe5f8; background: transparent; font: inherit; cursor: pointer; }

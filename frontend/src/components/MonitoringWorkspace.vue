@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, onMounted, ref } from 'vue'
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton, ElTag, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
@@ -97,9 +98,9 @@ async function open(id){
   failures.value=data[3].data
   gapForm.value=null
 }
-function select(event){
+function selectBrand(value){
   run(async()=>{
-    brand.value=event.target.value
+    brand.value=value
     webBatches.value=[]
     detail.value=null
     evidence.value=[]
@@ -168,9 +169,9 @@ onMounted(()=>run(async()=>{
 <template>
   <div class="page-heading">
     <h1>{{ isDiagnosis ? 'AI 可见度诊断' : 'GEO 效果监测' }}</h1>
-    <label>品牌<select :value="brand" :disabled="busy" @change="select">
-      <option value="">请选择品牌</option><option v-for="item in brands" :key="item.id" :value="String(item.id)">{{ item.name }}</option>
-    </select></label>
+    <label>品牌<WorkspaceSelect :model-value="brand" :disabled="busy" @change="selectBrand" aria-label="品牌">
+      <ElOption value="" label="请选择品牌" /><ElOption v-for="item in brands" :key="item.id" :value="String(item.id)" :label="item.name" />
+    </WorkspaceSelect></label>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!brand">请先创建或选择品牌。</p>
@@ -205,10 +206,10 @@ onMounted(()=>run(async()=>{
         <input v-model="platformIds" type="checkbox" :value="platform.id"> {{ platform.name }}
       </label>
       <label v-if="options.mode==='API' && webBatches.length">题集
-        <select v-model="sameQuestionsBatch">
-          <option value="">选取题量</option>
-          <option v-for="batch in webBatches" :key="batch.id" :value="batch.id">网页批次 {{ batch.id }} 的同题</option>
-        </select>
+        <WorkspaceSelect v-model="sameQuestionsBatch" aria-label="网页同题批次">
+          <ElOption value="" label="选取题量" />
+          <ElOption v-for="batch in webBatches" :key="batch.id" :value="batch.id" :label="`网页批次 ${batch.id} 的同题`" />
+        </WorkspaceSelect>
       </label>
       <label v-if="options.mode==='API' && !sameQuestionsBatch">本轮题量
         <input v-model.number="questionLimit" type="number" min="1" max="10" required>
@@ -303,9 +304,9 @@ onMounted(()=>run(async()=>{
         </tbody>
       </table></div>
       <form v-if="gapForm" class="editor" @submit.prevent="saveGap">
-        <label>缺口类型<select v-model="gapForm.gapType">
-          <option v-for="(name,key) in gapTypes" :key="key" :value="key">{{ name }}</option>
-        </select></label>
+        <label>缺口类型<WorkspaceSelect v-model="gapForm.gapType" aria-label="缺口类型">
+          <ElOption v-for="(name,key) in gapTypes" :key="key" :value="key" :label="name" />
+        </WorkspaceSelect></label>
         <label>说明<input v-model="gapForm.description" maxlength="4000" required></label>
         <label>原文摘录<input v-model="gapForm.evidenceExcerpt" maxlength="4000" required></label>
         <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">保存缺口</ElButton><ElButton @click="gapForm=null">取消</ElButton></div>

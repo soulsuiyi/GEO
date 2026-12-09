@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, ref, watch } from 'vue'
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton, ElTag, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
@@ -61,8 +62,8 @@ function selectView(value) {
   })
 }
 
-function selectBrand(event) {
-  brandId.value = event.target.value
+function selectBrand(value) {
+  brandId.value = value
   selectView(isKnowledge.value ? page.value : 'questions')
 }
 
@@ -196,10 +197,10 @@ watch(() => props.kind, () => {
 <template>
   <div class="page-heading">
     <h1>{{ isKnowledge ? '云知识库' : '问题库' }}</h1>
-    <label>品牌<select :value="brandId" :disabled="busy" @change="selectBrand">
-      <option value="">请选择品牌</option>
-      <option v-for="brand in allBrands" :key="brand.id" :value="String(brand.id)">{{ brand.name }}</option>
-    </select></label>
+    <label>品牌<WorkspaceSelect :model-value="brandId" :disabled="busy" @change="selectBrand" aria-label="品牌">
+      <ElOption value="" label="请选择品牌" />
+      <ElOption v-for="brand in allBrands" :key="brand.id" :value="String(brand.id)" :label="brand.name" />
+    </WorkspaceSelect></label>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!brandId">请先创建或选择品牌。</p>
@@ -210,15 +211,15 @@ watch(() => props.kind, () => {
       <ElButton v-if="canEdit && page==='facts'" :disabled="busy" @click="editFact(null,'new')">新增事实</ElButton>
     </div>
     <div v-else class="workspace-tools">
-      <select v-model="filters.category" aria-label="问题分类" :disabled="busy" @change="run(() => load(1))">
-        <option value="">全部分类</option><option v-for="(label,key) in categories" :key="key" :value="key">{{ label }}</option>
-      </select>
-      <select v-model="filters.userPerspective" aria-label="用户视角" :disabled="busy" @change="run(() => load(1))">
-        <option value="">全部视角</option><option v-for="(label,key) in perspectives" :key="key" :value="key">{{ label }}</option>
-      </select>
-      <select v-model="filters.intentType" aria-label="问题意图" :disabled="busy" @change="run(() => load(1))">
-        <option value="">全部意图</option><option v-for="(label,key) in intents" :key="key" :value="key">{{ label }}</option>
-      </select>
+      <WorkspaceSelect v-model="filters.category" aria-label="问题分类" :disabled="busy" @change="run(() => load(1))">
+        <ElOption value="" label="全部分类" /><ElOption v-for="(label,key) in categories" :key="key" :value="key" :label="label" />
+      </WorkspaceSelect>
+      <WorkspaceSelect v-model="filters.userPerspective" aria-label="用户视角" :disabled="busy" @change="run(() => load(1))">
+        <ElOption value="" label="全部视角" /><ElOption v-for="(label,key) in perspectives" :key="key" :value="key" :label="label" />
+      </WorkspaceSelect>
+      <WorkspaceSelect v-model="filters.intentType" aria-label="问题意图" :disabled="busy" @change="run(() => load(1))">
+        <ElOption value="" label="全部意图" /><ElOption v-for="(label,key) in intents" :key="key" :value="key" :label="label" />
+      </WorkspaceSelect>
       <ElButton v-if="canEdit" :disabled="busy" @click="editQuestion(null)">新增问题</ElButton>
       <ElButton v-if="canEdit" :disabled="busy" @click="showCandidates">模拟辅助出题</ElButton>
     </div>
@@ -244,18 +245,18 @@ watch(() => props.kind, () => {
       <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">{{ editor.mode==='submit' ? '送审' : '保存草稿' }}</ElButton><ElButton @click="editor=null">取消</ElButton></div>
     </form>
     <form v-if="reviewing" class="editor" @submit.prevent="saveReview">
-      <label>审核结论<select v-model="reviewing.decision"><option value="APPROVED">通过</option><option value="REJECTED">驳回</option></select></label>
+      <label>审核结论<WorkspaceSelect v-model="reviewing.decision" aria-label="审核结论"><ElOption value="APPROVED" label="通过" /><ElOption value="REJECTED" label="驳回" /></WorkspaceSelect></label>
       <label>审核原因<input v-model="reviewing.reason" :required="reviewing.decision==='REJECTED'" maxlength="1000"></label>
       <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">提交审核结果</ElButton><ElButton @click="reviewing=null">取消</ElButton></div>
     </form>
     <form v-if="!isKnowledge && editor" class="editor" @submit.prevent="saveQuestion">
       <label>问题<textarea v-model="editor.data.questionText" maxlength="4000" required></textarea></label>
       <label>标准答案<textarea v-model="editor.data.standardAnswer" maxlength="12000"></textarea></label>
-      <label>分类<select v-model="editor.data.category"><option v-for="(label,key) in categories" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>视角<select v-model="editor.data.userPerspective"><option v-for="(label,key) in perspectives" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>意图<select v-model="editor.data.intentType"><option v-for="(label,key) in intents" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>优先级<select v-model="editor.data.priority"><option value="GENERAL">一般</option><option value="CORE">核心</option></select></label>
-      <label>关联生效事实<select v-model="editor.data.factIds" multiple><option v-for="fact in facts" :key="fact.id" :value="fact.id">{{ fact.factContent.slice(0,90) }}</option></select></label>
+      <label>分类<WorkspaceSelect v-model="editor.data.category" aria-label="分类"><ElOption v-for="(label,key) in categories" :key="key" :value="key" :label="label" /></WorkspaceSelect></label>
+      <label>视角<WorkspaceSelect v-model="editor.data.userPerspective" aria-label="视角"><ElOption v-for="(label,key) in perspectives" :key="key" :value="key" :label="label" /></WorkspaceSelect></label>
+      <label>意图<WorkspaceSelect v-model="editor.data.intentType" aria-label="意图"><ElOption v-for="(label,key) in intents" :key="key" :value="key" :label="label" /></WorkspaceSelect></label>
+      <label>优先级<WorkspaceSelect v-model="editor.data.priority" aria-label="优先级"><ElOption value="GENERAL" label="一般" /><ElOption value="CORE" label="核心" /></WorkspaceSelect></label>
+      <label>关联生效事实<WorkspaceSelect v-model="editor.data.factIds" multiple aria-label="关联生效事实"><ElOption v-for="fact in facts" :key="fact.id" :value="fact.id" :label="fact.factContent.slice(0,90)" /></WorkspaceSelect></label>
       <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">保存草稿</ElButton><ElButton @click="editor=null">取消</ElButton></div>
     </form>
     <div class="table-wrap">

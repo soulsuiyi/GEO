@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElButton } from 'element-plus'
+import { ElButton, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
@@ -141,9 +142,9 @@ onBeforeUnmount(() => {
         </label>
       </fieldset>
       <label>已确认问题
-        <select v-model="selectedQuestions" multiple size="4" :disabled="busy" required>
-          <option v-for="question in questions" :key="question.id" :value="question.id">{{ question.questionText }}</option>
-        </select>
+        <WorkspaceSelect v-model="selectedQuestions" multiple :disabled="busy" required aria-label="采集问题">
+          <ElOption v-for="question in questions" :key="question.id" :value="question.id" :label="question.questionText" />
+        </WorkspaceSelect>
       </label>
       <ElButton type="primary" native-type="submit" :disabled="busy || !selectedChannels.length || !selectedQuestions.length">
         创建采集批次

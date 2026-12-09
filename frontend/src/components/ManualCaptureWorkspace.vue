@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { ElButton } from 'element-plus'
+import { ElButton, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
@@ -157,27 +158,24 @@ onBeforeUnmount(() => {
     <div class="manual-actions">
       <ElButton v-if="submitter" :disabled="busy" @click="toggleForm">{{ showForm ? '收起表单' : '登记采样' }}</ElButton>
       <label>审核状态
-        <select v-model="status" :disabled="busy" @change="run(() => refresh(1))">
-          <option value="">全部</option>
-          <option v-for="(label, key) in states" :key="key" :value="key">{{ label }}</option>
-        </select>
+        <WorkspaceSelect v-model="status" :disabled="busy" @change="run(() => refresh(1))" aria-label="审核状态">
+          <ElOption value="" label="全部" />
+          <ElOption v-for="(label, key) in states" :key="key" :value="key" :label="label" />
+        </WorkspaceSelect>
       </label>
       <ElButton :disabled="busy" @click="run(refresh)">刷新</ElButton>
     </div>
     <form v-if="showForm && submitter" class="manual-form" @submit.prevent="submit">
       <label>已确认问题
-        <select v-model="form.questionId" required>
-          <option value="" disabled>请选择</option>
-          <option v-for="question in questions" :key="question.id" :value="question.id">{{ question.questionText }}</option>
-        </select>
+        <WorkspaceSelect v-model="form.questionId" required aria-label="已确认问题">
+          <ElOption v-for="question in questions" :key="question.id" :value="question.id" :label="question.questionText" />
+        </WorkspaceSelect>
       </label>
       <label>真实端渠道
-        <select v-model="form.channelId" required>
-          <option value="" disabled>请选择</option>
-          <option v-for="channel in channels" :key="channel.channelId" :value="channel.channelId">
-            {{ channel.platformName }} {{ channelLabel(channel.channelCode) }}
-          </option>
-        </select>
+        <WorkspaceSelect v-model="form.channelId" required aria-label="真实端渠道">
+          <ElOption v-for="channel in channels" :key="channel.channelId" :value="channel.channelId"
+            :label="channel.platformName + ' ' + channelLabel(channel.channelCode)" />
+        </WorkspaceSelect>
       </label>
       <label>实际采样时间（本机时区） <input v-model="form.capturedAt" type="datetime-local" required></label>
       <label>回答原文 <textarea v-model="form.answer" rows="5" maxlength="200000" required></textarea></label>

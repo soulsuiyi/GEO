@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElButton } from 'element-plus'
+import { ElButton, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { channelLabel } from '../collectionChannels.js'
 
@@ -78,13 +79,11 @@ onBeforeUnmount(() => { mounted = false; closeEvidence() })
   <section class="channel-comparison">
     <h3>API 与网页同题对照</h3>
     <label>网页批次
-      <select v-model="webBatch" :disabled="busy" @change="comparison = null; closeEvidence()">
-        <option value="">请选择</option>
-        <option v-if="apiReport.webBatchId && !webBatches.some(b => b.id === apiReport.webBatchId)" :value="apiReport.webBatchId">
-          关联批次 {{ apiReport.webBatchId }}
-        </option>
-        <option v-for="batch in webBatches" :key="batch.id" :value="batch.id">批次 {{ batch.id }} · {{ batch.createdAt }}</option>
-      </select>
+      <WorkspaceSelect v-model="webBatch" :disabled="busy" @change="comparison = null; closeEvidence()" aria-label="网页批次">
+        <ElOption value="" label="请选择" />
+        <ElOption v-if="apiReport.webBatchId && !webBatches.some(b => b.id === apiReport.webBatchId)" :value="apiReport.webBatchId" :label="`关联批次 ${apiReport.webBatchId}`" />
+        <ElOption v-for="batch in webBatches" :key="batch.id" :value="batch.id" :label="`批次 ${batch.id} · ${batch.createdAt}`" />
+      </WorkspaceSelect>
     </label>
     <ElButton :disabled="busy || !webBatch" @click="load">查看对照</ElButton>
     <p v-if="error" class="error" role="alert">{{ error }}</p>

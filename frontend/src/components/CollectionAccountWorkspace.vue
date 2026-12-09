@@ -1,6 +1,7 @@
 <script setup>
+import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElButton, ElTag } from 'element-plus'
+import { ElButton, ElTag, ElOption } from 'element-plus'
 import { request } from '../api/request.js'
 import { captureDiagnosticLabel, channelLabel } from '../collectionChannels.js'
 
@@ -170,9 +171,9 @@ onMounted(() => run(async () => {
 
     <form v-if="showDevice" class="collection-form" @submit.prevent="register">
       <label>设备编码 <input v-model.trim="deviceForm.deviceCode" required maxlength="100" pattern="[a-zA-Z0-9_-]+"></label>
-      <label>设备类型 <select v-model="deviceForm.deviceType">
-        <option v-for="(name, code) in deviceLabels" :key="code" :value="code">{{ name }}</option>
-      </select></label>
+      <label>设备类型 <WorkspaceSelect v-model="deviceForm.deviceType" aria-label="设备类型">
+        <ElOption v-for="(name, code) in deviceLabels" :key="code" :value="code" :label="name" />
+      </WorkspaceSelect></label>
       <ElButton native-type="submit" :disabled="busy">保存设备</ElButton>
       <ElButton :disabled="busy" @click="showDevice = false; issuedCredential = null">关闭</ElButton>
     </form>
@@ -198,27 +199,26 @@ onMounted(() => run(async () => {
     </template>
 
     <form v-if="editing" class="collection-form" @submit.prevent="save">
-      <label>平台 <select v-model="form.platformId" :disabled="editing !== 'new'" required>
-        <option disabled value="">请选择</option>
-        <option v-for="[id, name] in platforms" :key="id" :value="id">{{ name }}</option>
-      </select></label>
+      <label>平台 <WorkspaceSelect v-model="form.platformId" :disabled="editing !== 'new'" required aria-label="平台">
+        <ElOption v-for="[id, name] in platforms" :key="id" :value="id" :label="name" />
+      </WorkspaceSelect></label>
       <label>别名 <input v-model.trim="form.alias" required maxlength="100"></label>
       <label>脱敏标识 <input v-model.trim="form.maskedIdentifier" maxlength="80" placeholder="如 ****1234"></label>
-      <label v-if="editing !== 'new'">状态 <select v-model="form.status">
-        <option value="ACTIVE">启用</option><option value="DISABLED">停用</option>
-      </select></label>
+      <label v-if="editing !== 'new'">状态 <WorkspaceSelect v-model="form.status" aria-label="状态">
+        <ElOption value="ACTIVE" label="启用" /><ElOption value="DISABLED" label="停用" />
+      </WorkspaceSelect></label>
       <ElButton type="primary" native-type="submit" :disabled="busy">保存账号</ElButton>
       <ElButton :disabled="busy" @click="editing = false">取消</ElButton>
     </form>
 
     <div class="collection-row">
-      <label>平台 <select v-model="filter.platform">
-        <option value="">全部</option>
-        <option v-for="[id, name] in platforms" :key="id" :value="id">{{ name }}</option>
-      </select></label>
-      <label>状态 <select v-model="filter.status">
-        <option value="">全部</option><option value="ACTIVE">启用</option><option value="DISABLED">停用</option>
-      </select></label>
+      <label>平台 <WorkspaceSelect v-model="filter.platform" aria-label="筛选平台">
+        <ElOption value="" label="全部" />
+        <ElOption v-for="[id, name] in platforms" :key="id" :value="id" :label="name" />
+      </WorkspaceSelect></label>
+      <label>状态 <WorkspaceSelect v-model="filter.status" aria-label="筛选状态">
+        <ElOption value="" label="全部" /><ElOption value="ACTIVE" label="启用" /><ElOption value="DISABLED" label="停用" />
+      </WorkspaceSelect></label>
     </div>
     <table>
       <thead><tr><th>平台</th><th>别名</th><th>脱敏标识</th><th>状态</th><th>已确认渠道</th><th>授权品牌</th><th>操作</th></tr></thead>
@@ -243,14 +243,12 @@ onMounted(() => run(async () => {
       <h3>登录会话</h3>
       <p>请先在目标设备登录平台。会话标识填写设备侧配置的名称，账号密码和验证码在目标平台输入。</p>
       <form class="collection-form" @submit.prevent="bind">
-        <label>渠道 <select v-model="binding.channelId" required @change="binding.deviceId = ''">
-          <option disabled value="">请选择</option>
-          <option v-for="c in accountChannels" :key="c.id" :value="c.id">{{ channelLabel(c.code) }}</option>
-        </select></label>
-        <label>设备 <select v-model="binding.deviceId" required>
-          <option disabled value="">请选择</option>
-          <option v-for="d in enabledDevices" :key="d.id" :value="d.id">{{ d.deviceCode }}</option>
-        </select></label>
+        <label>渠道 <WorkspaceSelect v-model="binding.channelId" required @change="binding.deviceId = ''" aria-label="渠道">
+          <ElOption v-for="c in accountChannels" :key="c.id" :value="c.id" :label="channelLabel(c.code)" />
+        </WorkspaceSelect></label>
+        <label>设备 <WorkspaceSelect v-model="binding.deviceId" required aria-label="设备">
+          <ElOption v-for="d in enabledDevices" :key="d.id" :value="d.id" :label="d.deviceCode" />
+        </WorkspaceSelect></label>
         <label>会话标识 <input v-model.trim="binding.sessionRef" required maxlength="100" pattern="[a-zA-Z0-9_-]+"></label>
         <ElButton native-type="submit" :disabled="busy">绑定会话</ElButton>
       </form>
@@ -273,10 +271,9 @@ onMounted(() => run(async () => {
       </table>
       <h3>品牌授权</h3>
       <form class="collection-form" @submit.prevent="grant">
-        <label>添加品牌 <select v-model="brandId" required>
-          <option disabled value="">请选择</option>
-          <option v-for="b in availableBrands" :key="b.id" :value="b.id">{{ b.name }}</option>
-        </select></label>
+        <label>添加品牌 <WorkspaceSelect v-model="brandId" required aria-label="添加品牌">
+          <ElOption v-for="b in availableBrands" :key="b.id" :value="b.id" :label="b.name" />
+        </WorkspaceSelect></label>
         <ElButton native-type="submit" :disabled="busy">授权</ElButton>
       </form>
       <ul v-if="detail.brandIds.length">
