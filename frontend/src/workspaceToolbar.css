@@ -1,0 +1,42 @@
+.workspace-toolbar, .toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.workspace-toolbar { --toolbar-control-height: 38px; column-gap: 16px; }
+.workspace-toolbar--center { align-items: center; }
+.workspace-toolbar--split { justify-content: space-between; }
+
+.workspace-toolbar--surface {
+  padding: 12px;
+  border: 1px solid #e0e7f1;
+  border-radius: 9px;
+  background: #f9fbfe;
+}
+
+.workspace-toolbar .toolbar-field {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.workspace-toolbar .toolbar-field > input:not(.el-select__input),
+.workspace-toolbar .el-button:not(.is-link, .is-text) {
+  min-height: var(--toolbar-control-height);
+}
+
+.workspace-toolbar .el-button:not(.is-link, .is-text) {
+  margin: 0;
+  border-radius: 8px;
+}
+
+.workspace-toolbar .toolbar-title { margin: 0; }
+
+@media (max-width: 620px) {
+  .workspace-toolbar { gap: 8px 12px; }
+}

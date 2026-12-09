@@ -155,15 +155,17 @@ onBeforeUnmount(() => {
   <details class="manual-captures">
     <summary>人工采样登记与审核</summary>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <div class="manual-actions">
-      <ElButton v-if="submitter" :disabled="busy" @click="toggleForm">{{ showForm ? '收起表单' : '登记采样' }}</ElButton>
-      <label>审核状态
-        <WorkspaceSelect v-model="status" :disabled="busy" @change="run(() => refresh(1))" aria-label="审核状态">
-          <ElOption value="" label="全部" />
-          <ElOption v-for="(label, key) in states" :key="key" :value="key" :label="label" />
-        </WorkspaceSelect>
-      </label>
-      <ElButton :disabled="busy" @click="run(refresh)">刷新</ElButton>
+    <div class="manual-actions workspace-toolbar workspace-toolbar--split workspace-toolbar--surface">
+      <ElButton v-if="submitter" :type="showForm ? 'default' : 'primary'" :disabled="busy" @click="toggleForm">{{ showForm ? '收起表单' : '登记采样' }}</ElButton>
+      <div class="toolbar-group">
+        <label class="toolbar-field">审核状态
+          <WorkspaceSelect v-model="status" :disabled="busy" @change="run(() => refresh(1))" aria-label="审核状态">
+            <ElOption value="" label="全部" />
+            <ElOption v-for="(label, key) in states" :key="key" :value="key" :label="label" />
+          </WorkspaceSelect>
+        </label>
+        <ElButton :disabled="busy" @click="run(refresh)">刷新</ElButton>
+      </div>
     </div>
     <form v-if="showForm && submitter" class="manual-form" @submit.prevent="submit">
       <label>已确认问题
@@ -199,12 +201,12 @@ onBeforeUnmount(() => {
     <p v-else>暂无对应状态的采样单。</p>
     <ListPagination :page="page" :total="total" :size="size" :disabled="busy" @change="run(() => refresh($event))" />
     <section v-if="detail">
-      <div class="manual-actions"><h3>采样单 {{ detail.id }} 的证据</h3><ElButton :disabled="busy" @click="close">关闭</ElButton></div>
+      <div class="manual-actions workspace-toolbar workspace-toolbar--center workspace-toolbar--split"><h3 class="toolbar-title">采样单 {{ detail.id }} 的证据</h3><ElButton :disabled="busy" @click="close">关闭</ElButton></div>
       <p class="manual-answer">{{ detail.answer }}</p>
       <ul v-if="detail.citations.length"><li v-for="citation in detail.citations" :key="citation.url">{{ citation.url }}</li></ul>
       <img v-if="image" :src="image" alt="人工采样截图">
-      <div v-if="reviewer && detail.status === 'PENDING_REVIEW'" class="manual-actions">
-        <label>审核意见 <input v-model="note" maxlength="1000" placeholder="驳回时必填"></label>
+      <div v-if="reviewer && detail.status === 'PENDING_REVIEW'" class="manual-actions workspace-toolbar">
+        <label class="toolbar-field">审核意见 <input v-model="note" maxlength="1000" placeholder="驳回时必填"></label>
         <ElButton type="primary" :disabled="busy" @click="review('APPROVED')">通过并发布</ElButton>
         <ElButton type="danger" :disabled="busy" @click="review('REJECTED')">驳回</ElButton>
       </div>
@@ -214,7 +216,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .manual-captures { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d6deeb; }
-.manual-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.manual-actions { margin: 12px 0; }
 .manual-form { display: grid; gap: 8px; margin-bottom: 12px; }
 .manual-form label { display: grid; gap: 4px; }
 .manual-table { overflow-x: auto; }

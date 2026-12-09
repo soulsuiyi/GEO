@@ -162,14 +162,14 @@ onMounted(() => run(async () => {
 
 <template>
   <section class="collection">
-    <header class="collection-row">
+    <header class="workspace-toolbar workspace-toolbar--center">
       <h1>采集账号</h1>
       <ElButton :disabled="busy" @click="showDevice = !showDevice; issuedCredential = null">设备管理</ElButton>
       <ElButton type="primary" :disabled="busy" @click="edit()">新增账号</ElButton>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <form v-if="showDevice" class="collection-form" @submit.prevent="register">
+    <form v-if="showDevice" class="collection-form workspace-toolbar" @submit.prevent="register">
       <label>设备编码 <input v-model.trim="deviceForm.deviceCode" required maxlength="100" pattern="[a-zA-Z0-9_-]+"></label>
       <label>设备类型 <WorkspaceSelect v-model="deviceForm.deviceType" aria-label="设备类型">
         <ElOption v-for="(name, code) in deviceLabels" :key="code" :value="code" :label="name" />
@@ -198,7 +198,7 @@ onMounted(() => run(async () => {
       </div>
     </template>
 
-    <form v-if="editing" class="collection-form" @submit.prevent="save">
+    <form v-if="editing" class="collection-form workspace-toolbar" @submit.prevent="save">
       <label>平台 <WorkspaceSelect v-model="form.platformId" :disabled="editing !== 'new'" required aria-label="平台">
         <ElOption v-for="[id, name] in platforms" :key="id" :value="id" :label="name" />
       </WorkspaceSelect></label>
@@ -211,12 +211,12 @@ onMounted(() => run(async () => {
       <ElButton :disabled="busy" @click="editing = false">取消</ElButton>
     </form>
 
-    <div class="collection-row">
-      <label>平台 <WorkspaceSelect v-model="filter.platform" aria-label="筛选平台">
+    <div class="workspace-toolbar workspace-toolbar--surface">
+      <label class="toolbar-field">平台 <WorkspaceSelect v-model="filter.platform" aria-label="筛选平台">
         <ElOption value="" label="全部" />
         <ElOption v-for="[id, name] in platforms" :key="id" :value="id" :label="name" />
       </WorkspaceSelect></label>
-      <label>状态 <WorkspaceSelect v-model="filter.status" aria-label="筛选状态">
+      <label class="toolbar-field">状态 <WorkspaceSelect v-model="filter.status" aria-label="筛选状态">
         <ElOption value="" label="全部" /><ElOption value="ACTIVE" label="启用" /><ElOption value="DISABLED" label="停用" />
       </WorkspaceSelect></label>
     </div>
@@ -236,13 +236,13 @@ onMounted(() => run(async () => {
     </table>
 
     <section v-if="detail" class="collection-detail">
-      <header class="collection-row"><h2>{{ detail.account.alias }}</h2>
+      <header class="workspace-toolbar workspace-toolbar--center"><h2>{{ detail.account.alias }}</h2>
         <ElButton :disabled="busy" @click="updateDetail(() => {})">刷新</ElButton>
         <ElButton :disabled="busy" @click="detail = null">关闭详情</ElButton>
       </header>
       <h3>登录会话</h3>
       <p>请先在目标设备登录平台。会话标识填写设备侧配置的名称，账号密码和验证码在目标平台输入。</p>
-      <form class="collection-form" @submit.prevent="bind">
+      <form class="collection-form workspace-toolbar" @submit.prevent="bind">
         <label>渠道 <WorkspaceSelect v-model="binding.channelId" required @change="binding.deviceId = ''" aria-label="渠道">
           <ElOption v-for="c in accountChannels" :key="c.id" :value="c.id" :label="channelLabel(c.code)" />
         </WorkspaceSelect></label>
@@ -270,7 +270,7 @@ onMounted(() => run(async () => {
         </tbody>
       </table>
       <h3>品牌授权</h3>
-      <form class="collection-form" @submit.prevent="grant">
+      <form class="collection-form workspace-toolbar" @submit.prevent="grant">
         <label>添加品牌 <WorkspaceSelect v-model="brandId" required aria-label="添加品牌">
           <ElOption v-for="b in availableBrands" :key="b.id" :value="b.id" :label="b.name" />
         </WorkspaceSelect></label>
@@ -300,9 +300,9 @@ onMounted(() => run(async () => {
 <style scoped>
 .collection { display: grid; gap: 14px; }
 .collection h1, .collection h2 { margin: 0 auto 0 0; }
-.collection-row, .collection-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.collection-form:not(.workspace-toolbar) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .collection-form { padding: 12px; border: 1px solid #d9e0eb; border-radius: 6px; }
-.collection-form label { display: grid; gap: 5px; }
+.collection-form label { display: grid; gap: 5px; margin: 0; }
 .collection-detail { padding: 16px; border: 1px solid #d9e0eb; border-radius: 6px; }
 .collection-detail table { margin-top: 10px; }
 .collection table { width: 100%; }

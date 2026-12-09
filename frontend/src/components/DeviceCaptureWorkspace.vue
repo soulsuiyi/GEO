@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
   <details class="device-collection">
     <summary>真实端采集与渠道结果</summary>
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="admin" class="capture-form" @submit.prevent="submit">
+    <form v-if="admin" class="capture-form workspace-toolbar" @submit.prevent="submit">
       <fieldset :disabled="busy">
         <legend>采集渠道</legend>
         <label v-for="channel in deviceChannels" :key="channel.channelId">
@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
           <small v-if="!isReady(channel)">待联调或无可用会话</small>
         </label>
       </fieldset>
-      <label>已确认问题
+      <label class="toolbar-field">已确认问题
         <WorkspaceSelect v-model="selectedQuestions" multiple :disabled="busy" required aria-label="采集问题">
           <ElOption v-for="question in questions" :key="question.id" :value="question.id" :label="question.questionText" />
         </WorkspaceSelect>
@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
         创建采集批次
       </ElButton>
     </form>
-    <div class="capture-actions">
+    <div class="capture-actions workspace-toolbar workspace-toolbar--center workspace-toolbar--split">
       <strong>采集批次</strong>
       <ElButton :disabled="busy" @click="run(async () => { await loadBatches(); if (batchId) await loadBatch(batchId) })">刷新</ElButton>
     </div>
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
       </table>
     </section>
     <section v-if="result" class="capture-evidence">
-      <div class="capture-actions"><h3>回答与证据</h3><ElButton @click="closeResult">关闭</ElButton></div>
+      <div class="capture-actions workspace-toolbar workspace-toolbar--center workspace-toolbar--split"><h3 class="toolbar-title">回答与证据</h3><ElButton @click="closeResult">关闭</ElButton></div>
       <p class="capture-answer">{{ result.answer }}</p>
       <ul v-if="result.citations.length">
         <li v-for="citation in result.citations" :key="citation.url">
@@ -197,8 +197,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .device-collection { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d6deeb; }
-.capture-form, .capture-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
-.capture-form label { display: flex; gap: 6px; }
+.capture-form, .capture-actions { margin-top: 12px; }
+.capture-form fieldset label { display: flex; gap: 6px; }
 .capture-evidence { margin-top: 12px; }
 .capture-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .capture-evidence img { max-width: 100%; }

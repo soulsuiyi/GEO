@@ -78,14 +78,16 @@ onBeforeUnmount(() => { mounted = false; closeEvidence() })
 <template>
   <section class="channel-comparison">
     <h3>API 与网页同题对照</h3>
-    <label>网页批次
-      <WorkspaceSelect v-model="webBatch" :disabled="busy" @change="comparison = null; closeEvidence()" aria-label="网页批次">
-        <ElOption value="" label="请选择" />
-        <ElOption v-if="apiReport.webBatchId && !webBatches.some(b => b.id === apiReport.webBatchId)" :value="apiReport.webBatchId" :label="`关联批次 ${apiReport.webBatchId}`" />
-        <ElOption v-for="batch in webBatches" :key="batch.id" :value="batch.id" :label="`批次 ${batch.id} · ${batch.createdAt}`" />
-      </WorkspaceSelect>
-    </label>
-    <ElButton :disabled="busy || !webBatch" @click="load">查看对照</ElButton>
+    <div class="workspace-toolbar">
+      <label class="toolbar-field">网页批次
+        <WorkspaceSelect v-model="webBatch" :disabled="busy" @change="comparison = null; closeEvidence()" aria-label="网页批次">
+          <ElOption value="" label="请选择" />
+          <ElOption v-if="apiReport.webBatchId && !webBatches.some(b => b.id === apiReport.webBatchId)" :value="apiReport.webBatchId" :label="`关联批次 ${apiReport.webBatchId}`" />
+          <ElOption v-for="batch in webBatches" :key="batch.id" :value="batch.id" :label="`批次 ${batch.id} · ${batch.createdAt}`" />
+        </WorkspaceSelect>
+      </label>
+      <ElButton :disabled="busy || !webBatch" @click="load">查看对照</ElButton>
+    </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <template v-if="comparison">
       <p>指标取自两端都有回答的同题样本。尚无核验依据的指标显示为待核验。</p>

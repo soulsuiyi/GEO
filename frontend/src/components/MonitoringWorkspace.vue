@@ -167,9 +167,9 @@ onMounted(()=>run(async()=>{
 </script>
 
 <template>
-  <div class="page-heading">
+  <div class="page-heading workspace-toolbar workspace-toolbar--center">
     <h1>{{ isDiagnosis ? 'AI 可见度诊断' : 'GEO 效果监测' }}</h1>
-    <label>品牌<WorkspaceSelect :model-value="brand" :disabled="busy" @change="selectBrand" aria-label="品牌">
+    <label class="toolbar-field">品牌<WorkspaceSelect :model-value="brand" :disabled="busy" @change="selectBrand" aria-label="品牌">
       <ElOption value="" label="请选择品牌" /><ElOption v-for="item in brands" :key="item.id" :value="String(item.id)" :label="item.name" />
     </WorkspaceSelect></label>
   </div>
@@ -179,7 +179,7 @@ onMounted(()=>run(async()=>{
     <p v-if="isDiagnosis && (selectedBrand?.domain || selectedBrand?.mainBusiness || selectedBrand?.mainRegion)">
       {{ [selectedBrand.domain, selectedBrand.mainBusiness, selectedBrand.mainRegion].filter(Boolean).join(' · ') }}
     </p>
-    <div class="toolbar">
+    <div class="toolbar workspace-toolbar workspace-toolbar--center">
       <ElTag v-if="options.mode==='SIMULATED'" type="warning">模拟采集</ElTag>
       <ElTag v-else-if="options.mode==='API'" type="success">真实 API 采集</ElTag>
       <ElTag v-else type="info">采集未启用</ElTag>
@@ -261,7 +261,7 @@ onMounted(()=>run(async()=>{
     </table></div>
     <ListPagination :page="reportPage" :total="reportTotal" :size="reportSize" :disabled="busy" @change="run(() => loadReports($event))" />
     <section v-if="detail">
-      <div class="page-heading"><h2>报告 {{ detail.id }}</h2>
+      <div class="page-heading workspace-toolbar workspace-toolbar--center"><h2>报告 {{ detail.id }}</h2>
         <ElTag :type="isApiReport ? 'success' : 'warning'">{{ isApiReport ? '真实 API 采集' : '模拟采集' }}</ElTag>
         <ElButton v-if="writer && !detail.planId" :disabled="busy" @click="startPlan(detail.id)">转为持续监控</ElButton>
       </div>
@@ -320,7 +320,7 @@ onMounted(()=>run(async()=>{
 </template>
 
 <style scoped>
-.toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.toolbar { margin-bottom: 16px; }
 h2 { font-size:17px; margin:16px 0 10px; }
 td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
 .platform-options { margin: 0 0 14px; padding: 8px 12px; border: 1px solid #d6deeb; }

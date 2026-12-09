@@ -195,9 +195,9 @@ watch(() => props.kind, () => {
 </script>
 
 <template>
-  <div class="page-heading">
+  <div class="page-heading workspace-toolbar workspace-toolbar--center">
     <h1>{{ isKnowledge ? '云知识库' : '问题库' }}</h1>
-    <label>品牌<WorkspaceSelect :model-value="brandId" :disabled="busy" @change="selectBrand" aria-label="品牌">
+    <label class="toolbar-field">品牌<WorkspaceSelect :model-value="brandId" :disabled="busy" @change="selectBrand" aria-label="品牌">
       <ElOption value="" label="请选择品牌" />
       <ElOption v-for="brand in allBrands" :key="brand.id" :value="String(brand.id)" :label="brand.name" />
     </WorkspaceSelect></label>
@@ -205,12 +205,12 @@ watch(() => props.kind, () => {
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!brandId">请先创建或选择品牌。</p>
   <template v-else>
-    <div v-if="isKnowledge" class="workspace-tools">
+    <div v-if="isKnowledge" class="workspace-tools workspace-toolbar">
       <ElButton :type="page === 'overview' ? 'primary' : 'default'" :disabled="busy" @click="selectView('overview')">资料总览</ElButton>
       <ElButton :type="page === 'facts' ? 'primary' : 'default'" :disabled="busy" @click="selectView('facts')">事实条目</ElButton>
       <ElButton v-if="canEdit && page==='facts'" :disabled="busy" @click="editFact(null,'new')">新增事实</ElButton>
     </div>
-    <div v-else class="workspace-tools">
+    <div v-else class="workspace-tools workspace-toolbar">
       <WorkspaceSelect v-model="filters.category" aria-label="问题分类" :disabled="busy" @change="run(() => load(1))">
         <ElOption value="" label="全部分类" /><ElOption v-for="(label,key) in categories" :key="key" :value="key" :label="label" />
       </WorkspaceSelect>
@@ -223,9 +223,9 @@ watch(() => props.kind, () => {
       <ElButton v-if="canEdit" :disabled="busy" @click="editQuestion(null)">新增问题</ElButton>
       <ElButton v-if="canEdit" :disabled="busy" @click="showCandidates">模拟辅助出题</ElButton>
     </div>
-    <div class="workspace-tools">
+    <div class="workspace-tools workspace-toolbar">
       <ElButton :disabled="busy" @click="downloadSheet">导出 Excel</ElButton>
-      <label v-if="canEdit">导入 Excel<input type="file" accept=".xlsx" :disabled="busy" @change="importSheet"></label>
+      <label v-if="canEdit" class="toolbar-field">导入 Excel<input type="file" accept=".xlsx" :disabled="busy" @change="importSheet"></label>
     </div>
     <div v-if="importSummary" role="status">
       已导入 {{ importSummary.inserted }} 条草稿。
@@ -295,7 +295,7 @@ watch(() => props.kind, () => {
 </template>
 
 <style scoped>
-.workspace-tools { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+.workspace-tools { margin-bottom: 14px; }
 textarea { min-height:80px; resize:vertical; padding:8px; border:1px solid #c9d4e4; border-radius:6px; font:inherit; }
 .history { background:white; padding:16px; border:1px solid #e0e7f1; border-radius:10px; overflow-wrap:anywhere; }
 td:first-child { max-width:540px; overflow-wrap:anywhere; }
