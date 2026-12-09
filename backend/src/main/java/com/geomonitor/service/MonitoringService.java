@@ -31,6 +31,7 @@ import com.geomonitor.dto.CreateDiagnosisRequest;
 import com.geomonitor.dto.CreateGapRequest;
 import com.geomonitor.dto.DiagnosisOptionsResponse;
 import com.geomonitor.dto.CreateMonitoringPlanRequest;
+import com.geomonitor.dto.PageRequest;
 import com.geomonitor.entity.MonitoringGap;
 import com.geomonitor.entity.MonitoringPlan;
 import com.geomonitor.repository.MonitoringRepository;
@@ -44,6 +45,7 @@ import com.geomonitor.repository.projection.MonitoringQuestionRow;
 import com.geomonitor.repository.projection.MonitoringResultRow;
 import com.geomonitor.repository.projection.MonitoringTrendRow;
 import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
+import com.geomonitor.repository.projection.PageRows;
 import com.geomonitor.service.AuthService.Viewer;
 import com.geomonitor.service.monitoring.collection.CollectionSample;
 import com.geomonitor.service.monitoring.collection.CollectionStrategy;
@@ -135,6 +137,12 @@ public class MonitoringService {
     public List<DiagnosisReportRow> reports(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
         return repository.reports(actor.enterpriseId(), brandId);
+    }
+
+    @Transactional(readOnly = true)
+    public PageRows<DiagnosisReportRow> reportPage(Viewer actor, long brandId, boolean monitoring, PageRequest page) {
+        brandAccess.requireBrand(actor, brandId);
+        return repository.reportPage(actor.enterpriseId(), brandId, monitoring, page);
     }
 
     public DiagnosisReportRow report(Viewer actor, long brandId, long id) {

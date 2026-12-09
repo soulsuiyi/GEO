@@ -26,6 +26,7 @@ import com.geomonitor.dto.DeviceCollectionBatchRequest;
 import com.geomonitor.dto.DeviceCollectionLeaseResponse;
 import com.geomonitor.dto.DeviceCollectionResultRequest;
 import com.geomonitor.dto.DeviceCaptureCitation;
+import com.geomonitor.dto.PageRequest;
 import com.geomonitor.repository.CollectionAccountRepository;
 import com.geomonitor.repository.DeviceCollectionRepository;
 import com.geomonitor.repository.MonitoringRepository;
@@ -34,6 +35,7 @@ import com.geomonitor.repository.projection.DeviceBatchTaskRow;
 import com.geomonitor.repository.projection.DeviceBatchRow;
 import com.geomonitor.repository.projection.DeviceCaptureCitationRow;
 import com.geomonitor.repository.projection.MonitoringQuestionRow;
+import com.geomonitor.repository.projection.PageRows;
 import com.geomonitor.service.AuthService.Viewer;
 
 /** 异步设备采集流程，按企业事务串行化短暂的派发和回写。 */
@@ -120,6 +122,12 @@ public class DeviceCollectionService {
     public List<DeviceBatchRow> batches(Viewer actor, long brand) {
         brands.requireBrand(actor, brand);
         return tasks.batches(actor.enterpriseId(), brand);
+    }
+
+    @Transactional(readOnly = true)
+    public PageRows<DeviceBatchRow> batchPage(Viewer actor, long brandId, PageRequest page) {
+        brands.requireBrand(actor, brandId);
+        return tasks.batchPage(actor.enterpriseId(), brandId, page);
     }
 
     @Transactional(readOnly = true)

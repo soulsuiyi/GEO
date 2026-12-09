@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,6 +24,8 @@ import com.geomonitor.repository.projection.MonitoringQuestionRow;
 import com.geomonitor.repository.projection.MonitoringResultRow;
 import com.geomonitor.repository.projection.MonitoringTrendRow;
 import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
+import com.geomonitor.repository.projection.PageRows;
+import com.geomonitor.dto.PageRequest;
 
 @Repository
 @Profile("mysql")
@@ -41,6 +44,19 @@ public class MonitoringRepository {
                   AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
                 WHERE r.enterprise_id=? AND r.brand_id=? ORDER BY r.id DESC LIMIT 100
                 """).params(enterpriseId, brandId).query(DiagnosisReportRow.class).list();
+    }
+
+    public PageRows<DiagnosisReportRow> reportPage(long enterprise, long brand, boolean monitoring, PageRequest page) {
+        String planFilter = monitoring ? " AND b.plan_id IS NOT NULL" : " AND b.plan_id IS NULL";
+        return PageQueries.select(db, """
+                r.id,r.batch_id,b.plan_id,r.status,r.rule_version,r.created_at,r.metrics_snapshot,
+                CAST(b.platform_snapshot->>'$.webBatchId' AS UNSIGNED) AS web_batch_id
+                """, """
+                FROM baseline_report r JOIN monitor_batch b ON b.id=r.batch_id
+                    AND b.enterprise_id=r.enterprise_id AND b.brand_id=r.brand_id
+                WHERE r.enterprise_id=:enterprise AND r.brand_id=:brand
+                """ + planFilter, "ORDER BY r.id DESC", Map.of("enterprise", enterprise, "brand", brand),
+                page, DiagnosisReportRow.class);
     }
 
     public List<MonitoringResultRow> results(long enterpriseId, long brandId, long batchId) {

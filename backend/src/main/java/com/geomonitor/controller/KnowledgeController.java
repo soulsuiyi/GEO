@@ -14,6 +14,8 @@ import com.geomonitor.dto.KnowledgeFactResponse;
 import com.geomonitor.dto.KnowledgeReviewResponse;
 import com.geomonitor.dto.KnowledgeRevisionResponse;
 import com.geomonitor.dto.ReviewFactRequest;
+import com.geomonitor.dto.PageRequest;
+import com.geomonitor.dto.PageResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.KnowledgeService;
 
@@ -32,6 +34,15 @@ public class KnowledgeController {
     @GetMapping
     public List<KnowledgeFactResponse> list(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
         return knowledge.list(auth.current(jwt),brandId).stream().map(KnowledgeFactResponse::from).toList();
+    }
+
+    @GetMapping("/page")
+    public PageResponse<KnowledgeFactResponse> page(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+            @RequestParam(defaultValue = "false") boolean overview,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+        var request = new PageRequest(page, size);
+        return PageResponse.from(knowledge.page(auth.current(jwt), brandId, overview, request),
+                request, KnowledgeFactResponse::from);
     }
 
     @GetMapping("/overview")

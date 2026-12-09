@@ -2,12 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton } from 'element-plus'
 import { request } from '../api/request.js'
+import { useListPage } from '../api/listPage.js'
+import ListPagination from './ListPagination.vue'
 import { captureDiagnosticLabel, channelLabel } from '../collectionChannels.js'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
 const emit = defineEmits(['batches-updated'])
 const base = '/brands/' + props.brand + '/device-collection-batches'
-const batches = ref([])
+const list = useListPage()
+const { rows: batches, page, total, size } = list
 const questions = ref([])
 const selectedQuestions = ref([])
 const selectedChannels = ref([])
@@ -69,8 +72,15 @@ function closeResult() {
 }
 
 async function loadBatches() {
-  batches.value = (await request.get(base, props.config)).data
-  emit('batches-updated', batches.value)
+  const [, options] = await Promise.all([
+    loadPage(),
+    request.get(base, props.config),
+  ])
+  emit('batches-updated', options.data)
+}
+
+function loadPage(number = page.value) {
+  return list.load(base + '/page', props.config, {}, number)
 }
 
 defineExpose({ refreshBatches: () => run(loadBatches) })
@@ -140,7 +150,7 @@ onBeforeUnmount(() => {
       </ElButton>
     </form>
     <div class="capture-actions">
-      <strong>最近批次</strong>
+      <strong>采集批次</strong>
       <ElButton :disabled="busy" @click="run(async () => { await loadBatches(); if (batchId) await loadBatch(batchId) })">刷新</ElButton>
     </div>
     <ul v-if="batches.length">
@@ -150,6 +160,7 @@ onBeforeUnmount(() => {
       </li>
     </ul>
     <p v-else>暂无真实端采集批次。</p>
+    <ListPagination :page="page" :total="total" :size="size" :disabled="busy" @change="run(() => loadPage($event))" />
     <section v-if="batchId">
       <h3>批次 {{ batchId }} 的渠道结果</h3>
       <ul>

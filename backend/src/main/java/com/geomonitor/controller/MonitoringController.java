@@ -21,6 +21,8 @@ import com.geomonitor.dto.MonitoringResultResponse;
 import com.geomonitor.dto.MonitoringTrendResponse;
 import com.geomonitor.dto.StatusRequest;
 import com.geomonitor.dto.ChannelComparisonResponse;
+import com.geomonitor.dto.PageRequest;
+import com.geomonitor.dto.PageResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.ChannelComparisonService;
 import com.geomonitor.service.MonitoringService;
@@ -60,6 +62,15 @@ public class MonitoringController {
     @GetMapping("/reports")
     public List<DiagnosisReportResponse> reports(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
         return monitoring.reports(auth.current(jwt), brandId).stream().map(DiagnosisReportResponse::from).toList();
+    }
+
+    @GetMapping("/reports/page")
+    public PageResponse<DiagnosisReportResponse> reportPage(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+            @RequestParam(name = "monitoring", defaultValue = "false") boolean planReports,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+        var request = new PageRequest(page, size);
+        return PageResponse.from(monitoring.reportPage(auth.current(jwt), brandId, planReports, request),
+                request, DiagnosisReportResponse::from);
     }
 
     @GetMapping("/reports/{id}")

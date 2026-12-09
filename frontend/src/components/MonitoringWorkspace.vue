@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
+import { useListPage } from '../api/listPage.js'
+import ListPagination from './ListPagination.vue'
 import { channelLabel } from '../collectionChannels.js'
 import DeviceCaptureWorkspace from './DeviceCaptureWorkspace.vue'
 import ManualCaptureWorkspace from './ManualCaptureWorkspace.vue'
@@ -10,7 +12,8 @@ import ChannelComparisonWorkspace from './ChannelComparisonWorkspace.vue'
 const props=defineProps({kind:String,role:String,config:Object})
 const brands=ref([])
 const brand=ref('')
-const reports=ref([])
+const reportList = useListPage()
+const { rows: reports, page: reportPage, total: reportTotal, size: reportSize } = reportList
 const plans=ref([])
 const trends=ref([])
 const detail=ref(null)
@@ -71,13 +74,15 @@ async function load(resetOptions=false){
     sameQuestionsBatch.value=''
   }
   const data=await Promise.all([
-    request.get(base.value+'/reports',props.config),
     request.get(base.value+'/plans',props.config),
     request.get(base.value+'/trends',props.config),
+    loadReports(),
   ])
-  reports.value=data[0].data
-  plans.value=data[1].data
-  trends.value=data[2].data
+  plans.value=data[0].data
+  trends.value=data[1].data
+}
+function loadReports(number = reportPage.value) {
+  return reportList.load(base.value + '/reports/page', props.config, { monitoring: !isDiagnosis.value }, number)
 }
 async function open(id){
   const data=await Promise.all([
@@ -101,7 +106,7 @@ function select(event){
     gaps.value=[]
     failures.value=[]
     gapForm.value=null
-    reports.value=[]
+    reportList.reset()
     plans.value=[]
     trends.value=[]
     form.value=null
@@ -248,11 +253,12 @@ onMounted(()=>run(async()=>{
     <h2>{{ isDiagnosis ? '诊断历史' : '监测报告' }}</h2>
     <div class="table-wrap"><table>
       <thead><tr><th>编号</th><th>采集批次</th><th>生成时间（UTC）</th><th>操作</th></tr></thead>
-      <tbody><tr v-for="row in reports.filter(item => isDiagnosis ? !item.planId : item.planId)" :key="row.id">
+      <tbody><tr v-for="row in reports" :key="row.id">
         <td>{{ row.id }}</td><td>{{ row.batchId }}</td><td>{{ row.createdAt }}</td>
         <td><ElButton text :disabled="busy" @click="run(()=>open(row.id))">查看报告</ElButton></td>
-      </tr><tr v-if="!reports.some(item => isDiagnosis ? !item.planId : item.planId)"><td colspan="4" class="empty">暂无报告</td></tr></tbody>
+      </tr><tr v-if="!reports.length"><td colspan="4" class="empty">暂无报告</td></tr></tbody>
     </table></div>
+    <ListPagination :page="reportPage" :total="reportTotal" :size="reportSize" :disabled="busy" @change="run(() => loadReports($event))" />
     <section v-if="detail">
       <div class="page-heading"><h2>报告 {{ detail.id }}</h2>
         <ElTag :type="isApiReport ? 'success' : 'warning'">{{ isApiReport ? '真实 API 采集' : '模拟采集' }}</ElTag>

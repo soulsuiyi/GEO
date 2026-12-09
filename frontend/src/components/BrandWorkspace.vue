@@ -2,12 +2,15 @@
 import { computed, ref, watch } from 'vue'
 import { ElButton, ElTag } from 'element-plus'
 import { request } from '../api/request.js'
+import { useListPage } from '../api/listPage.js'
+import ListPagination from './ListPagination.vue'
 
 const props = defineProps({ kind: String, role: String, config: Object })
 const allBrands = ref([])
 const brandId = ref('')
 const page = ref('overview')
-const rows = ref([])
+const list = useListPage()
+const { rows, page: currentPage, total, size } = list
 const facts = ref([])
 const history = ref(null)
 const candidates = ref([])
@@ -25,8 +28,6 @@ const categories = { BRAND:'品牌认知', PRODUCT:'产品咨询', PURCHASE:'购
 const perspectives = { DECIDER:'决策者', USER:'使用者', COMPARER:'对比者' }
 const intents = { LEARN:'了解', COMPARE:'比较', VERIFY:'验证', AVOID:'避坑', BUY:'购买' }
 const filters = ref({ category:'', userPerspective:'', intentType:'' })
-const visibleRows = computed(() => isKnowledge.value ? rows.value : rows.value.filter(row =>
-  Object.entries(filters.value).every(([key, value]) => !value || row[key] === value)))
 
 async function run(operation) {
   if (busy.value) return
@@ -41,8 +42,10 @@ async function run(operation) {
   } finally { busy.value = false }
 }
 
-async function load() {
-  rows.value = brandId.value ? (await request.get(base.value + (isKnowledge.value && page.value==='overview' ? '/overview' : ''), props.config)).data : []
+async function load(number = currentPage.value) {
+  if (!brandId.value) return
+  const params = isKnowledge.value ? { overview: page.value === 'overview' } : filters.value
+  await list.load(base.value + '/page', props.config, params, number)
 }
 
 function selectView(value) {
@@ -53,8 +56,8 @@ function selectView(value) {
     reviewing.value = null
     candidates.value = []
     importSummary.value = null
-    rows.value = []
-    await load()
+    list.reset()
+    await load(1)
   })
 }
 
@@ -176,7 +179,7 @@ function importSheet(event) {
     formData.append('file',file)
     importSummary.value=(await request.post(spreadsheetUrl(),formData,props.config)).data
     if (isKnowledge.value) page.value='facts'
-    await load()
+    await load(1)
   })
 }
 
@@ -207,13 +210,13 @@ watch(() => props.kind, () => {
       <ElButton v-if="canEdit && page==='facts'" :disabled="busy" @click="editFact(null,'new')">新增事实</ElButton>
     </div>
     <div v-else class="workspace-tools">
-      <select v-model="filters.category" aria-label="问题分类">
+      <select v-model="filters.category" aria-label="问题分类" :disabled="busy" @change="run(() => load(1))">
         <option value="">全部分类</option><option v-for="(label,key) in categories" :key="key" :value="key">{{ label }}</option>
       </select>
-      <select v-model="filters.userPerspective" aria-label="用户视角">
+      <select v-model="filters.userPerspective" aria-label="用户视角" :disabled="busy" @change="run(() => load(1))">
         <option value="">全部视角</option><option v-for="(label,key) in perspectives" :key="key" :value="key">{{ label }}</option>
       </select>
-      <select v-model="filters.intentType" aria-label="问题意图">
+      <select v-model="filters.intentType" aria-label="问题意图" :disabled="busy" @change="run(() => load(1))">
         <option value="">全部意图</option><option v-for="(label,key) in intents" :key="key" :value="key">{{ label }}</option>
       </select>
       <ElButton v-if="canEdit" :disabled="busy" @click="editQuestion(null)">新增问题</ElButton>
@@ -259,7 +262,7 @@ watch(() => props.kind, () => {
       <table>
         <thead><tr><th>{{ isKnowledge ? '事实' : '问题' }}</th><th>{{ isKnowledge ? '证据' : '分类 / 优先级' }}</th><th>状态</th><th v-if="!isKnowledge || page==='facts'">操作</th></tr></thead>
         <tbody>
-          <tr v-for="row in visibleRows" :key="row.id">
+          <tr v-for="row in rows" :key="row.id">
             <td>{{ row.factContent || row.questionText }}</td>
             <td v-if="isKnowledge"><a v-if="/^https?:\/\//.test(row.evidenceUrl || '')" :href="row.evidenceUrl" target="_blank" rel="noopener noreferrer">查看证据</a><span v-else>—</span></td>
             <td v-else>{{ categories[row.category] }} / {{ row.priority==='CORE' ? '核心' : '一般' }}</td>
@@ -276,10 +279,11 @@ watch(() => props.kind, () => {
               <ElButton v-if="canEdit && row.status==='ACTIVE'" text :disabled="busy" @click="questionStatus(row,'DISABLED')">停用</ElButton>
             </td>
           </tr>
-          <tr v-if="!visibleRows.length"><td colspan="4" class="empty">暂无记录</td></tr>
+          <tr v-if="!rows.length"><td colspan="4" class="empty">暂无记录</td></tr>
         </tbody>
       </table>
     </div>
+    <ListPagination :page="currentPage" :total="total" :size="size" :disabled="busy" @change="run(() => load($event))" />
     <section v-if="history" class="history">
       <h2>版本与审核记录</h2>
       <p v-for="version in history.versions" :key="version.id">第 {{ version.revisionNo }} 版 · {{ labels[version.status] }} · {{ version.factContent }}</p>

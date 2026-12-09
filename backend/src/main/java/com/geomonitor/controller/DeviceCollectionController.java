@@ -15,6 +15,8 @@ import com.geomonitor.dto.DeviceCollectionBatchRequest;
 import com.geomonitor.dto.DeviceCaptureResultResponse;
 import com.geomonitor.dto.DeviceBatchResponse;
 import com.geomonitor.dto.DeviceBatchTaskResponse;
+import com.geomonitor.dto.PageRequest;
+import com.geomonitor.dto.PageResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.DeviceCollectionService;
 
@@ -45,6 +47,14 @@ public class DeviceCollectionController {
     @GetMapping("/brands/{brandId}/device-collection-batches")
     public List<DeviceBatchResponse> batches(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId) {
         return collection.batches(auth.current(jwt), brandId).stream().map(DeviceBatchResponse::from).toList();
+    }
+
+    @GetMapping("/brands/{brandId}/device-collection-batches/page")
+    public PageResponse<DeviceBatchResponse> batchPage(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+        var request = new PageRequest(page, size);
+        return PageResponse.from(collection.batchPage(auth.current(jwt), brandId, request),
+                request, DeviceBatchResponse::from);
     }
 
     @GetMapping("/brands/{brandId}/device-collection-batches/{batchId}/results/{resultId}")

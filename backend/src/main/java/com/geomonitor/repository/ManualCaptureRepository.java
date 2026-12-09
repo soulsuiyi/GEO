@@ -3,6 +3,7 @@ package com.geomonitor.repository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -11,6 +12,8 @@ import org.springframework.stereotype.Repository;
 
 import com.geomonitor.entity.ManualCaptureReview;
 import com.geomonitor.repository.projection.ManualCaptureRow;
+import com.geomonitor.repository.projection.PageRows;
+import com.geomonitor.dto.PageRequest;
 
 @Repository
 @Profile("mysql")
@@ -44,6 +47,18 @@ public class ManualCaptureRepository {
                 ORDER BY m.id DESC LIMIT 100
                 """).param("enterprise", enterprise).param("brand", brand).param("status", status)
                 .query(ManualCaptureRow.class).list();
+    }
+
+    public PageRows<ManualCaptureRow> page(long enterprise, long brand, String status, PageRequest page) {
+        return PageQueries.select(db, """
+                m.id,p.name AS platform,c.code AS channel_code,m.question_snapshot->>'$.question' AS question,
+                m.captured_at,m.status,m.review_note,m.batch_id,m.result_id
+                """, """
+                FROM manual_capture_review m JOIN platform_channel c ON c.id=m.channel_id
+                JOIN platform p ON p.id=c.platform_id
+                WHERE m.enterprise_id=:enterprise AND m.brand_id=:brand AND (:status='' OR m.status=:status)
+                """, "ORDER BY m.id DESC", Map.of("enterprise", enterprise, "brand", brand, "status", status),
+                page, ManualCaptureRow.class);
     }
 
     public Optional<ManualCaptureReview> find(long enterprise, long brand, long id, boolean lock) {

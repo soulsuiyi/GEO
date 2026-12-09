@@ -21,6 +21,7 @@ import com.geomonitor.common.enums.ManualCaptureStatus;
 import com.geomonitor.dto.DeviceCaptureCitation;
 import com.geomonitor.dto.ManualCaptureDecisionRequest;
 import com.geomonitor.dto.ManualCaptureRequest;
+import com.geomonitor.dto.PageRequest;
 import com.geomonitor.entity.ManualCaptureReview;
 import com.geomonitor.repository.CollectionAccountRepository;
 import com.geomonitor.repository.DeviceCollectionRepository;
@@ -28,6 +29,7 @@ import com.geomonitor.repository.ManualCaptureRepository;
 import com.geomonitor.repository.MonitoringRepository;
 import com.geomonitor.repository.TenantRepository;
 import com.geomonitor.repository.projection.ManualCaptureRow;
+import com.geomonitor.repository.projection.PageRows;
 import com.geomonitor.service.AuthService.Viewer;
 
 @Service
@@ -92,6 +94,12 @@ public class ManualCaptureService {
     public List<ManualCaptureRow> list(Viewer actor, long brand, ManualCaptureStatus status) {
         requireRead(actor, brand);
         return reviews.list(actor.enterpriseId(), brand, status == null ? null : status.name());
+    }
+
+    @Transactional(readOnly = true)
+    public PageRows<ManualCaptureRow> page(Viewer actor, long brandId, ManualCaptureStatus status, PageRequest page) {
+        requireRead(actor, brandId);
+        return reviews.page(actor.enterpriseId(), brandId, status == null ? "" : status.name(), page);
     }
 
     public Detail detail(Viewer actor, long brand, long id) {

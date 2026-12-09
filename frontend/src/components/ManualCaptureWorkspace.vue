@@ -2,12 +2,15 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElButton } from 'element-plus'
 import { request } from '../api/request.js'
+import { useListPage } from '../api/listPage.js'
+import ListPagination from './ListPagination.vue'
 import { channelLabel } from '../collectionChannels.js'
 
 const props = defineProps({ brand: String, channels: Array, submitter: Boolean, reviewer: Boolean, config: Object })
 const emit = defineEmits(['published'])
 const path = '/brands/' + props.brand + '/manual-captures'
-const rows = ref([])
+const list = useListPage()
+const { rows, page, total, size } = list
 const questions = ref([])
 const status = ref('PENDING_REVIEW')
 const detail = ref(null)
@@ -48,9 +51,9 @@ function close() {
   note.value = ''
 }
 
-async function refresh() {
+function refresh(number = page.value) {
   const params = status.value ? { status: status.value } : {}
-  rows.value = (await request.get(path, { ...props.config, params })).data
+  return list.load(path + '/page', props.config, params, number)
 }
 
 function toggleForm() {
@@ -102,7 +105,7 @@ function submit() {
     screenshot.value = null
     showForm.value = false
     status.value = 'PENDING_REVIEW'
-    await refresh()
+    await refresh(1)
   })
 }
 
@@ -154,7 +157,7 @@ onBeforeUnmount(() => {
     <div class="manual-actions">
       <ElButton v-if="submitter" :disabled="busy" @click="toggleForm">{{ showForm ? '收起表单' : '登记采样' }}</ElButton>
       <label>审核状态
-        <select v-model="status" :disabled="busy" @change="run(refresh)">
+        <select v-model="status" :disabled="busy" @change="run(() => refresh(1))">
           <option value="">全部</option>
           <option v-for="(label, key) in states" :key="key" :value="key">{{ label }}</option>
         </select>
@@ -196,6 +199,7 @@ onBeforeUnmount(() => {
       </table>
     </div>
     <p v-else>暂无对应状态的采样单。</p>
+    <ListPagination :page="page" :total="total" :size="size" :disabled="busy" @change="run(() => refresh($event))" />
     <section v-if="detail">
       <div class="manual-actions"><h3>采样单 {{ detail.id }} 的证据</h3><ElButton :disabled="busy" @click="close">关闭</ElButton></div>
       <p class="manual-answer">{{ detail.answer }}</p>

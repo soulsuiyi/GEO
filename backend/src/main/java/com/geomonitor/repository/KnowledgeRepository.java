@@ -3,6 +3,7 @@ package com.geomonitor.repository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -12,6 +13,8 @@ import org.springframework.stereotype.Repository;
 import com.geomonitor.entity.KnowledgeRevision;
 import com.geomonitor.repository.projection.KnowledgeFactRow;
 import com.geomonitor.repository.projection.KnowledgeReviewRow;
+import com.geomonitor.repository.projection.PageRows;
+import com.geomonitor.dto.PageRequest;
 
 @Repository
 @Profile("mysql")
@@ -33,6 +36,36 @@ public class KnowledgeRepository {
                 AND r.revision_no=(SELECT MAX(x.revision_no) FROM knowledge_revision x WHERE x.knowledge_id=k.id)
                 ORDER BY k.id DESC
                 """).params(enterpriseId, brandId).query(KnowledgeFactRow.class).list();
+    }
+
+    private static final String FACT_COLUMNS = """
+            k.id, k.active_revision_id, r.id AS revision_id, r.revision_no, r.fact_content,
+            r.evidence_url, r.effective_at, r.expires_at, r.status
+            """;
+    private static final String FACT_SCOPE = """
+            FROM brand_knowledge k JOIN knowledge_revision r ON r.knowledge_id=k.id
+            WHERE k.enterprise_id=:enterprise AND k.brand_id=:brand
+            """;
+    private static final String LATEST_REVISION = """
+            AND r.revision_no=(SELECT MAX(x.revision_no) FROM knowledge_revision x WHERE x.knowledge_id=k.id)
+            """;
+    private static final String ACTIVE_REVISION = """
+            AND r.status='APPROVED' AND (r.effective_at IS NULL OR r.effective_at<=:now)
+            AND r.revision_no=(SELECT MAX(x.revision_no) FROM knowledge_revision x
+                WHERE x.knowledge_id=k.id AND x.status='APPROVED'
+                AND (x.effective_at IS NULL OR x.effective_at<=:now))
+            AND (r.expires_at IS NULL OR r.expires_at>:now)
+            """;
+
+    public PageRows<KnowledgeFactRow> page(long enterprise, long brand, boolean overview, PageRequest page) {
+        var scope = Map.of("enterprise", enterprise, "brand", brand);
+        if (overview) {
+            return PageQueries.select(db, FACT_COLUMNS, FACT_SCOPE + ACTIVE_REVISION, "ORDER BY k.id DESC",
+                    Map.of("enterprise", enterprise, "brand", brand,
+                            "now", LocalDateTime.now(java.time.ZoneOffset.UTC)), page, KnowledgeFactRow.class);
+        }
+        return PageQueries.select(db, FACT_COLUMNS, FACT_SCOPE + LATEST_REVISION, "ORDER BY k.id DESC",
+                scope, page, KnowledgeFactRow.class);
     }
 
     /** 取已到生效时间的最新审核通过版本，再排除过期记录；过期后不回退旧版本。 */

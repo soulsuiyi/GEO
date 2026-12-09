@@ -14,10 +14,12 @@ import com.geomonitor.common.enums.EnumCodes;
 import com.geomonitor.common.enums.KnowledgeRevisionStatus;
 import com.geomonitor.dto.FactRequest;
 import com.geomonitor.dto.ReviewFactRequest;
+import com.geomonitor.dto.PageRequest;
 import com.geomonitor.entity.KnowledgeRevision;
 import com.geomonitor.repository.KnowledgeRepository;
 import com.geomonitor.repository.projection.KnowledgeFactRow;
 import com.geomonitor.repository.projection.KnowledgeReviewRow;
+import com.geomonitor.repository.projection.PageRows;
 import com.geomonitor.service.AuthService.Viewer;
 
 @Service
@@ -34,6 +36,12 @@ public class KnowledgeService {
     public List<KnowledgeFactRow> list(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
         return repository.list(actor.enterpriseId(), brandId);
+    }
+
+    @Transactional(readOnly = true)
+    public PageRows<KnowledgeFactRow> page(Viewer actor, long brandId, boolean overview, PageRequest page) {
+        brandAccess.requireBrand(actor, brandId);
+        return repository.page(actor.enterpriseId(), brandId, overview, page);
     }
 
     public List<KnowledgeFactRow> overview(Viewer actor, long brandId) {

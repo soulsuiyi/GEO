@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,6 +17,8 @@ import com.geomonitor.repository.projection.DeviceBatchRow;
 import com.geomonitor.repository.projection.DeviceCaptureCitationRow;
 import com.geomonitor.repository.projection.DeviceTaskCandidateRow;
 import com.geomonitor.repository.projection.DeviceTaskLeaseRow;
+import com.geomonitor.repository.projection.PageRows;
+import com.geomonitor.dto.PageRequest;
 
 /** 真实端任务底账。修改操作由服务层在同一个企业锁事务内编排。 */
 @Repository
@@ -81,6 +84,23 @@ public class DeviceCollectionRepository {
                 WHERE b.enterprise_id=? AND b.brand_id=? AND b.platform_snapshot->>'$.mode' IN ('REAL_DEVICE','REAL_MANUAL')
                 GROUP BY b.id,b.created_at ORDER BY b.id DESC LIMIT 20
                 """).params(enterprise, brand).query(DeviceBatchRow.class).list();
+    }
+
+    public PageRows<DeviceBatchRow> batchPage(long enterprise, long brand, PageRequest page) {
+        return PageQueries.select(db, "b.id,b.created_at,b.total,b.succeeded,b.failed,b.web", """
+                FROM (
+                    SELECT b.id,b.created_at,COUNT(*) AS total,
+                        SUM(t.status='SUCCEEDED') AS succeeded,SUM(t.status='FAILED') AS failed,
+                        MAX(c.code='WEB' AND b.platform_snapshot->>'$.mode'='REAL_DEVICE') AS web
+                    FROM monitor_batch b JOIN monitor_task t ON t.batch_id=b.id
+                        AND t.enterprise_id=b.enterprise_id AND t.brand_id=b.brand_id
+                    JOIN platform_channel c ON c.id=t.channel_id
+                    WHERE b.enterprise_id=:enterprise AND b.brand_id=:brand
+                        AND b.platform_snapshot->>'$.mode' IN ('REAL_DEVICE','REAL_MANUAL')
+                    GROUP BY b.id,b.created_at
+                ) b
+                """, "ORDER BY b.id DESC", Map.of("enterprise", enterprise, "brand", brand),
+                page, DeviceBatchRow.class);
     }
 
     public Optional<String> answer(long enterprise, long brand, long batch, long result) {

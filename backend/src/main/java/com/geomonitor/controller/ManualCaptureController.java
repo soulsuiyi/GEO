@@ -17,6 +17,8 @@ import com.geomonitor.dto.ManualCaptureDecisionRequest;
 import com.geomonitor.dto.ManualCaptureDetailResponse;
 import com.geomonitor.dto.ManualCaptureRequest;
 import com.geomonitor.dto.ManualCaptureResponse;
+import com.geomonitor.dto.PageRequest;
+import com.geomonitor.dto.PageResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.ManualCaptureService;
 
@@ -36,6 +38,15 @@ public class ManualCaptureController {
     public List<ManualCaptureResponse> list(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
                                            @RequestParam(required = false) ManualCaptureStatus status) {
         return captures.list(auth.current(jwt), brandId, status).stream().map(ManualCaptureResponse::from).toList();
+    }
+
+    @GetMapping("/page")
+    public PageResponse<ManualCaptureResponse> page(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+            @RequestParam(required = false) ManualCaptureStatus status,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+        var request = new PageRequest(page, size);
+        return PageResponse.from(captures.page(auth.current(jwt), brandId, status, request),
+                request, ManualCaptureResponse::from);
     }
 
     @PostMapping

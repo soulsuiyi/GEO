@@ -2,6 +2,7 @@ package com.geomonitor.repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -9,6 +10,8 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 import com.geomonitor.entity.Question;
+import com.geomonitor.dto.PageRequest;
+import com.geomonitor.repository.projection.PageRows;
 
 @Repository
 @Profile("mysql")
@@ -25,6 +28,20 @@ public class QuestionRepository {
                        status,confirmed_by,confirmed_at
                 FROM question WHERE enterprise_id=? AND brand_id=? ORDER BY id DESC
                 """).params(enterpriseId,brandId).query(Question.class).list();
+    }
+
+    public PageRows<Question> page(long enterprise, long brand, String category, String perspective,
+                                   String intent, PageRequest page) {
+        return PageQueries.select(db, """
+                id,category,user_perspective,intent_type,question_text,standard_answer,priority,source_type,
+                status,confirmed_by,confirmed_at
+                """, """
+                FROM question WHERE enterprise_id=:enterprise AND brand_id=:brand
+                    AND (:category='' OR category=:category)
+                    AND (:perspective='' OR user_perspective=:perspective)
+                    AND (:intent='' OR intent_type=:intent)
+                """, "ORDER BY id DESC", Map.of("enterprise", enterprise, "brand", brand,
+                "category", category, "perspective", perspective, "intent", intent), page, Question.class);
     }
 
     public List<Long> factIds(long enterpriseId, long brandId, long id) {

@@ -17,9 +17,11 @@ import com.geomonitor.common.enums.QuestionPriority;
 import com.geomonitor.common.enums.QuestionSource;
 import com.geomonitor.common.enums.RecordStatus;
 import com.geomonitor.dto.QuestionRequest;
+import com.geomonitor.dto.PageRequest;
 import com.geomonitor.entity.Question;
 import com.geomonitor.repository.QuestionRepository;
 import com.geomonitor.service.AuthService.Viewer;
+import com.geomonitor.repository.projection.PageRows;
 
 @Service
 @Profile("mysql")
@@ -38,6 +40,12 @@ public class QuestionService {
     public List<Question> list(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor,brandId);
         return repository.list(actor.enterpriseId(), brandId);
+    }
+
+    @Transactional(readOnly = true)
+    public PageRows<Question> page(Viewer actor, long brandId, String category, String perspective, String intent, PageRequest page) {
+        brandAccess.requireBrand(actor, brandId);
+        return repository.page(actor.enterpriseId(), brandId, category, perspective, intent, page);
     }
 
     public List<Long> facts(Viewer actor,long brandId,long id) {

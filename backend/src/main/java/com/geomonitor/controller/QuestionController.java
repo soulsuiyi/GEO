@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.*;
 import com.geomonitor.dto.QuestionRequest;
 import com.geomonitor.dto.QuestionResponse;
 import com.geomonitor.dto.StatusRequest;
+import com.geomonitor.dto.PageRequest;
+import com.geomonitor.dto.PageResponse;
 import com.geomonitor.service.AuthService;
 import com.geomonitor.service.QuestionService;
 
@@ -30,6 +32,16 @@ public class QuestionController {
     @GetMapping
     public List<QuestionResponse> list(@AuthenticationPrincipal Jwt jwt,@PathVariable long brandId) {
         return questions.list(auth.current(jwt),brandId).stream().map(QuestionResponse::from).toList();
+    }
+
+    @GetMapping("/page")
+    public PageResponse<QuestionResponse> page(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+            @RequestParam(defaultValue = "") String category,
+            @RequestParam(defaultValue = "") String userPerspective, @RequestParam(defaultValue = "") String intentType,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+        var request = new PageRequest(page, size);
+        return PageResponse.from(questions.page(auth.current(jwt), brandId, category, userPerspective, intentType, request),
+                request, QuestionResponse::from);
     }
 
     @GetMapping("/{id}/facts")
