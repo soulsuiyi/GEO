@@ -17,6 +17,11 @@ const busy = ref(false)
 const error = ref('')
 const active = computed(() => platforms.value.find(platform => platform.id === activeId.value))
 const channelTypes = ['API', 'WEB', 'APP_ANDROID', 'APP_IOS', 'DESKTOP_WINDOWS']
+const keyStatuses = {
+  CONFIGURED: { type: 'success', label: '渠道已配置密钥' },
+  CLEARED: { type: 'warning', label: '密钥已清除，环境变量回退已关闭' },
+  ENVIRONMENT_FALLBACK: { type: 'info', label: '沿用服务端环境配置' },
+}
 const typeName = code => ({ API: 'API 接口', REAL: '模拟采集' })[code] ?? channelLabel(code)
 const adapterName = code => adapters.value.find(option => option.code === code)?.name ?? code ?? '无自动实现'
 const options = computed(() => adapters.value.filter(option => option.channelCode === channelForm.value?.code &&
@@ -176,16 +181,17 @@ onMounted(() => run(async () => {
         </tbody>
       </table>
     </div>
-    <form v-if="keyForm" class="editor" @submit.prevent="updateKey()">
-      <label>{{ adapterName(keyForm.channel.adapterCode) }} 的 API Key<input v-model="keyForm.value" type="password" autocomplete="new-password"
-        required maxlength="1024" placeholder="输入新的 API Key"></label>
-      <div>
-        <p role="status">{{ {
-          CONFIGURED: '渠道已配置密钥',
-          CLEARED: '密钥已清除，环境变量回退已关闭',
-          ENVIRONMENT_FALLBACK: '渠道未保存密钥，沿用服务端环境配置',
-        }[keyForm.status] }}</p>
+    <form v-if="keyForm" class="editor key-editor" @submit.prevent="updateKey()">
+      <div class="key-heading">
+        <label for="channel-api-key">{{ adapterName(keyForm.channel.adapterCode) }} 的 API Key</label>
+        <span role="status">
+          <ElTag v-if="keyStatuses[keyForm.status]" :type="keyStatuses[keyForm.status].type">
+            {{ keyStatuses[keyForm.status].label }}
+          </ElTag>
+        </span>
       </div>
+      <input id="channel-api-key" v-model="keyForm.value" type="password" autocomplete="new-password"
+        required maxlength="1024" placeholder="输入新的 API Key">
       <div class="actions">
         <ElButton type="primary" native-type="submit" :loading="busy">保存密钥</ElButton>
         <ElButton v-if="keyForm.status !== 'CLEARED' && !keyForm.confirmClear" :disabled="busy"
@@ -217,3 +223,12 @@ onMounted(() => run(async () => {
     </form>
   </section>
 </template>
+
+<style scoped>
+.key-editor { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.key-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.key-heading label { margin: 0; font-weight: 600; }
+.key-editor > input { width: 100%; max-width: 480px; }
+.key-editor .actions { flex-wrap: wrap; }
+.key-editor .actions :deep(.el-button + .el-button) { margin-inline-start: 0; }
+</style>
