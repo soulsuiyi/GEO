@@ -1,5 +1,5 @@
 <script setup>
-import { beijingInputToUtc, formatBeijingTime, toBeijingInput } from '../beijingTime.js'
+import { beijingNowInput, formatBeijingTime } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
@@ -61,7 +61,7 @@ function refresh(number = page.value) {
 function toggleForm() {
   showForm.value = !showForm.value
   if (showForm.value && !form.capturedAt) {
-    form.capturedAt = toBeijingInput(new Date())
+    form.capturedAt = beijingNowInput()
   }
 }
 
@@ -97,7 +97,7 @@ function submit() {
   run(async () => {
     await request.post(path, {
       questionId: form.questionId, channelId: form.channelId,
-      capturedAt: beijingInputToUtc(form.capturedAt), answer: form.answer,
+      capturedAt: new Date(form.capturedAt + '+08:00').toISOString(), answer: form.answer,
       citations: [...new Set(urls)].map(url => ({ url })),
       screenshotPng: await pngBase64(screenshot.value),
     }, props.config)

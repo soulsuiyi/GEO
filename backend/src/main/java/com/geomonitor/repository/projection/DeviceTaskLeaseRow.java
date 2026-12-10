@@ -12,7 +12,7 @@ package com.geomonitor.repository.projection;
  * @param sessionId monitor_attempt.collection_session_id，执行使用的绑定会话
  * @param channelId monitor_task.channel_id，监测渠道
  * @param status monitor_task.status，任务状态
- * @param leaseValid monitor_task.lease_expires_at 晚于查询时的数据库 UTC 时间
+ * @param leaseValid monitor_task.lease_expires_at 晚于查询时的数据库北京时间
  */
 public record DeviceTaskLeaseRow(long taskId, long brandId, long batchId, long attemptId, int attemptNo,
                                  long accountId, long sessionId, long channelId, String status, boolean leaseValid) {}

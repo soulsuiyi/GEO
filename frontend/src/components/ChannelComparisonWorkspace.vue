@@ -103,7 +103,7 @@ onBeforeUnmount(() => { mounted = false; closeEvidence() })
         </tr></tbody>
       </table></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>日期（UTC）</th><th>平台 / 题目</th><th>API</th><th>网页端</th></tr></thead>
+        <thead><tr><th>日期（北京时间）</th><th>平台 / 题目</th><th>API</th><th>网页端</th></tr></thead>
         <tbody><tr v-for="(pair, index) in comparison.pairs" :key="index">
           <td>{{ pair.day }}</td><td>{{ pair.platform }} / {{ pair.question || '问题 #' + pair.questionId }}<small v-if="!pair.paired"> · 未配对</small></td>
           <td>{{ state(pair.api) }} <ElButton v-if="pair.api?.resultId" link :disabled="busy" @click="viewEvidence(pair, 'API')">证据</ElButton></td>

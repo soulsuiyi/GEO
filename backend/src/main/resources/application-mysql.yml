@@ -1,9 +1,11 @@
 # 启用 mysql profile 后加载数据源和 Flyway，并注册该 profile 下的数据库业务组件。
 spring:
   datasource:
-    url: "${GEO_DB_URL:jdbc:mysql://127.0.0.1:3306/geo_monitor_dev?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}"
+    url: "${GEO_DB_URL:jdbc:mysql://127.0.0.1:3306/geo_monitor_dev?sslMode=REQUIRED&connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true}"
     username: ${GEO_DB_USER:geo_monitor_dev}
     password: ${GEO_DB_PASSWORD}
+    hikari:
+      connection-init-sql: "SET SESSION time_zone = '+08:00'"
   flyway:
     enabled: true
     clean-disabled: true

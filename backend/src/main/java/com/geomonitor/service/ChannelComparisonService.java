@@ -56,7 +56,7 @@ public class ChannelComparisonService {
         all.forEach(row -> tallies.computeIfAbsent(ChannelKey.from(row), ignored -> new Tally()).recordTask(row));
 
         var pairs = new ArrayList<QuestionPair>();
-        // 固定以平台、UTC 日期、题目 ID 与题目正文快照配对。未配到的结果也保留。
+        // 固定以平台、北京时间日期、题目 ID 与题目正文快照配对。未配到的结果也保留。
         for (var key : keys) {
             var left = apiByQuestion.get(key);
             var right = webByQuestion.get(key);

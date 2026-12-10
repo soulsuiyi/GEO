@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.CollectionLoginStatus;
 import com.geomonitor.common.enums.DeviceLoginProbeOutcome;
 import com.geomonitor.dto.DeviceAgentCredentialResponse;
@@ -82,7 +83,7 @@ public class DeviceAgentService {
         return devices.pendingProbe(enterprise, device, platformCode, channelCode, sessionRef, adapterCode).map(item -> {
             String token = UUID.randomUUID().toString();
             var expires = devices.claimProbe(enterprise, device, item.sessionId(), token);
-            return new DeviceLoginProbeResponse(item.sessionId(), token, expires, item.platformCode(),
+            return new DeviceLoginProbeResponse(item.sessionId(), token, expires.toInstant(BusinessTime.OFFSET), item.platformCode(),
                     item.channelCode(), item.sessionRef());
         });
     }

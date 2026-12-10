@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.CollectionLoginStatus;
 import com.geomonitor.common.enums.DeviceTaskOutcome;
 import com.geomonitor.dto.DeviceCollectionBatchRequest;
@@ -91,7 +92,7 @@ public class DeviceCollectionService {
             }
         }
 
-        long batch = monitoring.insertBatch(enterprise, brand, null, "MANUAL", LocalDateTime.now(clock),
+        long batch = monitoring.insertBatch(enterprise, brand, null, "MANUAL", LocalDateTime.now(clock.withZone(BusinessTime.OFFSET)),
                 write(Map.of("mode", "REAL_DEVICE", "channels", channelIds.stream().map(channels::get).toList())));
         // 题目及事实快照在建单时生成，异步等待期间的编辑不会改变执行内容。
         for (long questionId : questionIds) {
@@ -160,7 +161,7 @@ public class DeviceCollectionService {
         return tasks.candidate(enterprise, device, platformCode, channelCode, sessionRef, adapterCode).map(task -> {
             String token = UUID.randomUUID().toString();
             var expires = tasks.claim(enterprise, device, task, token, LEASE_SECONDS);
-            return new DeviceCollectionLeaseResponse(task.taskId(), task.batchId(), device, token, expires,
+            return new DeviceCollectionLeaseResponse(task.taskId(), task.batchId(), device, token, expires.toInstant(BusinessTime.OFFSET),
                     task.platformCode(), task.channelCode(), task.sessionRef(), task.question());
         });
     }

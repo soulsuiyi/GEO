@@ -81,7 +81,7 @@ public class MonitoringRepository {
                      AND t.brand_id=r.brand_id
                 JOIN platform_channel c ON c.id=t.channel_id JOIN platform p ON p.id=c.platform_id
                 JOIN result_assessment a ON a.result_id=r.id AND a.rule_version=?
-                WHERE r.enterprise_id=? AND r.brand_id=? AND r.captured_at>=UTC_DATE()-INTERVAL 29 DAY
+                WHERE r.enterprise_id=? AND r.brand_id=? AND r.captured_at>=CURRENT_DATE()-INTERVAL 29 DAY
                 GROUP BY DATE(r.captured_at),p.name,r.source_layer ORDER BY day DESC,p.name,r.source_layer
                 """).params(ruleVersion, enterpriseId, brandId).query(MonitoringTrendRow.class).list();
     }
@@ -155,7 +155,7 @@ public class MonitoringRepository {
                 SELECT p.id,p.enterprise_id,p.brand_id,p.created_by,p.collection_mode,p.next_run_at FROM monitor_plan p
                 JOIN brand b ON b.enterprise_id=p.enterprise_id AND b.id=p.brand_id AND b.status='ACTIVE'
                 JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
-                WHERE p.status='ACTIVE' AND p.next_run_at<=UTC_TIMESTAMP(6)
+                WHERE p.status='ACTIVE' AND p.next_run_at<=CURRENT_TIMESTAMP(6)
                   AND p.collection_mode IN (:modes)
                 ORDER BY p.next_run_at LIMIT 12
                 """).param("modes", enabledModes).query(DueMonitoringPlanRow.class).list();
@@ -166,7 +166,7 @@ public class MonitoringRepository {
         return db.sql("""
                 SELECT id,enterprise_id,brand_id,created_by,collection_mode,next_run_at
                 FROM monitor_plan
-                WHERE enterprise_id=? AND brand_id=? AND id=? AND next_run_at=? AND next_run_at<=UTC_TIMESTAMP(6)
+                WHERE enterprise_id=? AND brand_id=? AND id=? AND next_run_at=? AND next_run_at<=CURRENT_TIMESTAMP(6)
                 """).params(enterprise, brand, id, dueAt).query(DueMonitoringPlanRow.class).optional();
     }
 
@@ -175,7 +175,7 @@ public class MonitoringRepository {
         return db.sql("""
                 SELECT EXISTS(SELECT 1 FROM monitor_batch b
                 WHERE b.enterprise_id=? AND b.brand_id=? AND b.plan_id=?
-                  AND b.window_start > UTC_TIMESTAMP(6)-INTERVAL 3 MINUTE
+                  AND b.window_start > CURRENT_TIMESTAMP(6)-INTERVAL 3 MINUTE
                   AND NOT EXISTS(SELECT 1 FROM baseline_report r WHERE r.batch_id=b.id))
                 """).params(enterprise, brand, planId).query(Boolean.class).single();
     }
@@ -223,11 +223,11 @@ public class MonitoringRepository {
                   ON k.id=f.knowledge_id AND k.brand_id=f.brand_id AND k.enterprise_id=f.enterprise_id
                 JOIN knowledge_revision r ON r.knowledge_id=k.id AND r.status='APPROVED'
                 WHERE f.enterprise_id=? AND f.brand_id=? AND f.question_id=?
-                AND (r.effective_at IS NULL OR r.effective_at<=UTC_TIMESTAMP(6))
+                AND (r.effective_at IS NULL OR r.effective_at<=CURRENT_TIMESTAMP(6))
                 AND r.revision_no=(SELECT MAX(x.revision_no) FROM knowledge_revision x
                     WHERE x.knowledge_id=k.id AND x.status='APPROVED'
-                    AND (x.effective_at IS NULL OR x.effective_at<=UTC_TIMESTAMP(6)))
-                AND (r.expires_at IS NULL OR r.expires_at>UTC_TIMESTAMP(6)) ORDER BY r.id
+                    AND (x.effective_at IS NULL OR x.effective_at<=CURRENT_TIMESTAMP(6)))
+                AND (r.expires_at IS NULL OR r.expires_at>CURRENT_TIMESTAMP(6)) ORDER BY r.id
                 """).params(enterprise, brand, questionId).query(MonitoringFactRow.class).list();
     }
 
@@ -281,7 +281,7 @@ public class MonitoringRepository {
                 SELECT EXISTS(SELECT 1 FROM monitor_task t JOIN monitor_batch b ON b.id=t.batch_id
                     AND b.enterprise_id=t.enterprise_id AND b.brand_id=t.brand_id
                 WHERE t.enterprise_id=? AND t.brand_id=? AND b.plan_id=? AND t.question_id=? AND t.channel_id=?
-                  AND t.status='SUCCEEDED' AND t.scheduled_at>UTC_TIMESTAMP(6)-INTERVAL 7 DAY)
+                  AND t.status='SUCCEEDED' AND t.scheduled_at>CURRENT_TIMESTAMP(6)-INTERVAL 7 DAY)
                 """).params(enterprise, brand, plan, question, channel).query(Boolean.class).single();
     }
 

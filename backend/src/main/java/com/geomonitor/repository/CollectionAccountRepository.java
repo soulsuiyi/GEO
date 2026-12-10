@@ -153,7 +153,7 @@ public class CollectionAccountRepository {
     public void updateLogin(long enterprise, long account, long session, String status, String reason, boolean confirmed) {
         db.sql("""
                 UPDATE collection_account_session
-                SET login_status=?, last_failure_code=?, verified_at=IF(?,UTC_TIMESTAMP(6),verified_at),
+                SET login_status=?, last_failure_code=?, verified_at=IF(?,CURRENT_TIMESTAMP(6),verified_at),
                     probe_requested_at=NULL, probe_token=NULL
                 WHERE enterprise_id=? AND account_id=? AND id=? AND disabled_at IS NULL
                 """).param(status).param(reason).param(confirmed).param(enterprise).param(account).param(session).update();
@@ -161,7 +161,7 @@ public class CollectionAccountRepository {
 
     public void unbind(long enterprise, long account, long session) {
         db.sql("""
-                UPDATE collection_account_session SET disabled_at=UTC_TIMESTAMP(6),
+                UPDATE collection_account_session SET disabled_at=CURRENT_TIMESTAMP(6),
                     probe_requested_at=NULL, probe_token=NULL
                 WHERE enterprise_id=? AND account_id=? AND id=? AND disabled_at IS NULL
                 """).params(enterprise, account, session).update();

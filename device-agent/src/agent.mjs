@@ -4,7 +4,7 @@ import { deepSeekAndroid } from './providers/deepseek-android.mjs'
 import { deepSeekIos } from './providers/deepseek-ios.mjs'
 import { windowsDesktop } from './providers/windows-desktop.mjs'
 
-// 适配器以服务端 UTC expiresAt 为硬截止，并预留回写时间。诊断只返回标准代码。
+// 适配器以服务端 expiresAt 为硬截止，并预留回写时间。诊断只返回标准代码。
 const adapters = {
   WEB: { code: 'DEEPSEEK_WEB', create: deepSeekWeb },
   APP_ANDROID: { code: 'DEEPSEEK_APP_ANDROID', create: deepSeekAndroid },

@@ -252,7 +252,7 @@ onMounted(()=>run(async()=>{
       </table></div>
       <h2>近 30 天模拟指标趋势</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>日期（UTC）</th><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th></tr></thead>
+        <thead><tr><th>日期（北京时间）</th><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th></tr></thead>
         <tbody><tr v-for="row in trends" :key="row.day+row.platform+row.sourceLayer">
           <td>{{ row.day }}</td><td>{{ row.platform }}</td><td>{{ row.sourceLayer }}</td><td>{{ row.samples }}</td>
           <td>{{ pct(row.samples ? Math.round(row.mentioned*10000/row.samples)/100 : null) }}</td>

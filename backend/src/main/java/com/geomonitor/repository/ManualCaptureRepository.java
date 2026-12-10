@@ -74,7 +74,7 @@ public class ManualCaptureRepository {
     public void decide(ManualCaptureReview item, String status, String note, long actor, Long batch, Long result) {
         db.sql("""
                 UPDATE manual_capture_review SET status=:status,review_note=:note,reviewed_by=:actor,
-                    reviewed_at=UTC_TIMESTAMP(6),batch_id=:batch,result_id=:result
+                    reviewed_at=CURRENT_TIMESTAMP(6),batch_id=:batch,result_id=:result
                 WHERE enterprise_id=:enterprise AND brand_id=:brand AND id=:id
                 """).param("status", status).param("note", note).param("actor", actor).param("batch", batch)
                 .param("result", result).param("enterprise", item.enterpriseId()).param("brand", item.brandId())
@@ -87,7 +87,7 @@ public class ManualCaptureRepository {
         db.sql("""
                 INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,
                     status,completed_at,outcome_code,query_params)
-                VALUES (?,?,?,?,?,1,?,'SUCCEEDED',UTC_TIMESTAMP(6),'MANUAL_APPROVED',?)
+                VALUES (?,?,?,?,?,1,?,'SUCCEEDED',CURRENT_TIMESTAMP(6),'MANUAL_APPROVED',?)
                 """).params(item.enterpriseId(), item.brandId(), batch, item.questionId(), item.channelId(),
                         item.capturedAt(), item.questionSnapshot()).update(task, "id");
         var result = new GeneratedKeyHolder();

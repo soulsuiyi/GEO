@@ -1,3 +1,4 @@
+import { parseLeaseTime } from '../lease-time.mjs'
 import { resolve, isAbsolute } from 'node:path'
 import { chromium } from 'playwright'
 
@@ -46,9 +47,9 @@ export function deepSeekWeb(env, browser = chromium) {
     return await account.isVisible() ? 'VERIFIED' : 'CHECK_FAILED'
   }
 
-  /** 网页验证和采集都服从后端 UTC 租约，提前关闭浏览器给回写留出时间。 */
+  /** 网页验证和采集都服从后端租约，提前关闭浏览器给回写留出时间。 */
   async function duringLease(sessionRef, expiresAt, failed, action) {
-    const leaseEnd = typeof expiresAt === 'string' ? Date.parse(expiresAt + 'Z') : NaN
+    const leaseEnd = parseLeaseTime(expiresAt)
     const deadline = leaseEnd - 8_000
     if (!(deadline > Date.now())) return failed('LEASE_EXPIRED')
     let context

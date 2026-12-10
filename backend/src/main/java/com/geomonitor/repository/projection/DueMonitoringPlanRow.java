@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
  * @param brandId {@code monitor_plan.brand_id}，所属品牌 ID
  * @param collectionMode {@code monitor_plan.collection_mode}，采集模式。
  * @param createdBy {@code monitor_plan.created_by}，创建人账号 ID
- * @param nextRunAt {@code monitor_plan.next_run_at}，本轮计划的 UTC 到期时间
+ * @param nextRunAt {@code monitor_plan.next_run_at}，本轮计划的 北京时间到期时间
  */
 public record DueMonitoringPlanRow(long id, long enterpriseId, long brandId, long createdBy, String collectionMode,
                                    LocalDateTime nextRunAt) {}

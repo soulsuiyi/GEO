@@ -2,7 +2,6 @@ package com.geomonitor.service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.EnterpriseRole;
 import com.geomonitor.common.enums.EnumCodes;
 import com.geomonitor.common.enums.ManualCaptureStatus;
@@ -86,7 +86,7 @@ public class ManualCaptureService {
         snapshot.put("facts", monitoring.activeFacts(enterprise, brand, question.id()));
         Long file = screenshot == null ? null : evidence.saveScreenshotFile(enterprise, brand, screenshot);
         long id = reviews.submit(enterprise, brand, input.channelId(), question.id(), write(snapshot), answer,
-                write(citations), file, LocalDateTime.ofInstant(input.capturedAt(), ZoneOffset.UTC), actor.userId());
+                write(citations), file, LocalDateTime.ofInstant(input.capturedAt(), BusinessTime.OFFSET), actor.userId());
         audit(actor, brand, id, "SUBMIT");
         return id;
     }

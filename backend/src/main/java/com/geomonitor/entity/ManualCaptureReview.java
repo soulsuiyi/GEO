@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * @param answer {@code answer}，回答正文
  * @param citations {@code citations}，已验证格式的引用 JSON
  * @param screenshotFileId {@code screenshot_file_id}，截图附件，未上传时为空
- * @param capturedAt {@code captured_at}，人工观察的 UTC 采样时间
+ * @param capturedAt {@code captured_at}，人工观察的 北京时间采样时间
  * @param status {@code status}，待审核、通过或驳回
  * @param submittedBy {@code submitted_by}，登记成员ID
  * @param submittedAt {@code submitted_at}，提交时间

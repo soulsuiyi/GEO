@@ -1,3 +1,4 @@
+import { parseLeaseTime } from '../lease-time.mjs'
 import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, win32 } from 'node:path'
@@ -26,7 +27,7 @@ export async function windowsDesktop(env, runBridge = invokeBridge) {
 
   async function run(mode, ref, expiresAt, fallback, question) {
     if (ref !== sessionRef) return fallback('SESSION_MISMATCH')
-    const leaseEnd = typeof expiresAt === 'string' ? Date.parse(expiresAt + 'Z') : NaN
+    const leaseEnd = parseLeaseTime(expiresAt)
     const timeLeft = Math.min(90_000, leaseEnd - Date.now() - 8_000)
     if (!(timeLeft > 0)) return fallback('LEASE_EXPIRED')
     try {

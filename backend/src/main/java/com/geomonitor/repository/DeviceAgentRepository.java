@@ -53,19 +53,19 @@ public class DeviceAgentRepository {
                 JOIN platform_channel c ON c.id=s.channel_id AND c.platform_id=a.platform_id
                     AND c.device_type=d.device_type AND c.source_layer='REAL' AND c.enabled=TRUE AND c.adapter_code IS NOT NULL
                 JOIN platform p ON p.id=c.platform_id AND p.enabled=TRUE
-                SET s.probe_requested_at=UTC_TIMESTAMP(6),s.probe_token=NULL
+                SET s.probe_requested_at=CURRENT_TIMESTAMP(6),s.probe_token=NULL
                 WHERE s.enterprise_id=? AND s.account_id=? AND s.id=? AND s.disabled_at IS NULL
                     AND d.agent_credential_hash IS NOT NULL
                     AND (s.probe_token IS NULL OR NOT (d.lease_token <=> s.probe_token)
-                        OR COALESCE(d.lease_expires_at,UTC_TIMESTAMP(6))<=UTC_TIMESTAMP(6))
+                        OR COALESCE(d.lease_expires_at,CURRENT_TIMESTAMP(6))<=CURRENT_TIMESTAMP(6))
                 """).params(enterprise, account, session).update() == 1;
     }
 
     public Optional<DeviceLoginProbeRow> pendingProbe(long enterprise, long device, String platform,
                                                       String channel, String sessionRef, String adapterCode) {
         return db.sql(PROBE_FIELDS + PROBE_SESSIONS + """
-                AND s.probe_requested_at>=TIMESTAMPADD(MINUTE,-15,UTC_TIMESTAMP(6))
-                AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
+                AND s.probe_requested_at>=TIMESTAMPADD(MINUTE,-15,CURRENT_TIMESTAMP(6))
+                AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=CURRENT_TIMESTAMP(6))
                 AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
                 AND c.adapter_code IS NOT NULL AND (:adapter IS NULL OR c.adapter_code=:adapter)
                 AND (:ref IS NULL OR s.session_ref=:ref)
@@ -79,7 +79,7 @@ public class DeviceAgentRepository {
     public LocalDateTime claimProbe(long enterprise, long device, long session, String token) {
         db.sql("""
                 UPDATE collection_device SET lease_token=UUID_TO_BIN(?),
-                    lease_expires_at=TIMESTAMPADD(SECOND,120,UTC_TIMESTAMP(6))
+                    lease_expires_at=TIMESTAMPADD(SECOND,120,CURRENT_TIMESTAMP(6))
                 WHERE enterprise_id=? AND id=?
                 """).params(token, enterprise, device).update();
         db.sql("""
@@ -93,7 +93,7 @@ public class DeviceAgentRepository {
     public Optional<DeviceLoginProbeRow> activeProbe(long enterprise, long device, long session, String token) {
         return db.sql(PROBE_FIELDS + PROBE_SESSIONS + """
                 AND s.id=:session AND s.probe_token=UUID_TO_BIN(:token)
-                AND d.lease_token=s.probe_token AND d.lease_expires_at>UTC_TIMESTAMP(6)
+                AND d.lease_token=s.probe_token AND d.lease_expires_at>CURRENT_TIMESTAMP(6)
                 """).param("enterprise", enterprise).param("device", device).param("session", session)
                 .param("token", token).query(DeviceLoginProbeRow.class).optional();
     }

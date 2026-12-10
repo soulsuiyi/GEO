@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.entity.KnowledgeRevision;
 import com.geomonitor.repository.projection.KnowledgeFactRow;
 import com.geomonitor.repository.projection.KnowledgeReviewRow;
@@ -62,7 +63,7 @@ public class KnowledgeRepository {
         if (overview) {
             return PageQueries.select(db, FACT_COLUMNS, FACT_SCOPE + ACTIVE_REVISION, "ORDER BY k.id DESC",
                     Map.of("enterprise", enterprise, "brand", brand,
-                            "now", LocalDateTime.now(java.time.ZoneOffset.UTC)), page, KnowledgeFactRow.class);
+                            "now", LocalDateTime.now(BusinessTime.OFFSET)), page, KnowledgeFactRow.class);
         }
         return PageQueries.select(db, FACT_COLUMNS, FACT_SCOPE + LATEST_REVISION, "ORDER BY k.id DESC",
                 scope, page, KnowledgeFactRow.class);
@@ -75,11 +76,11 @@ public class KnowledgeRepository {
                        r.evidence_url, r.effective_at, r.expires_at, r.status
                 FROM brand_knowledge k JOIN knowledge_revision r ON r.knowledge_id=k.id
                 WHERE k.enterprise_id=? AND k.brand_id=? AND r.status='APPROVED'
-                AND (r.effective_at IS NULL OR r.effective_at<=UTC_TIMESTAMP(6))
+                AND (r.effective_at IS NULL OR r.effective_at<=CURRENT_TIMESTAMP(6))
                 AND r.revision_no=(SELECT MAX(x.revision_no) FROM knowledge_revision x
                     WHERE x.knowledge_id=k.id AND x.status='APPROVED'
-                    AND (x.effective_at IS NULL OR x.effective_at<=UTC_TIMESTAMP(6)))
-                AND (r.expires_at IS NULL OR r.expires_at>UTC_TIMESTAMP(6))
+                    AND (x.effective_at IS NULL OR x.effective_at<=CURRENT_TIMESTAMP(6)))
+                AND (r.expires_at IS NULL OR r.expires_at>CURRENT_TIMESTAMP(6))
                 ORDER BY k.id DESC
                 """).params(enterpriseId, brandId).query(KnowledgeFactRow.class).list();
     }

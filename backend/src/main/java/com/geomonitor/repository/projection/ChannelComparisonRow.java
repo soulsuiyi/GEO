@@ -10,7 +10,7 @@ import java.time.LocalDate;
  * @param platformId platform.id，用于同平台配对
  * @param platform platform.name，平台名称
  * @param channel platform_channel.code，API 或 WEB
- * @param day UTC 日期，优先取 monitor_result.captured_at，否则取 monitor_task.scheduled_at
+ * @param day 北京时间日期，优先取 monitor_result.captured_at，否则取 monitor_task.scheduled_at
  * @param status monitor_task.status，任务状态
  * @param failure monitor_task.outcome_code，按任务记录的结果编码，可为空
  * @param resultId monitor_result.id，无回答时为空

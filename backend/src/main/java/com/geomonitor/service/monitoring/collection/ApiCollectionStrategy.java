@@ -3,7 +3,6 @@ package com.geomonitor.service.monitoring.collection;
 import java.util.List;
 import java.util.ArrayList;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -15,6 +14,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.repository.projection.MonitoringChannelRow;
 import com.geomonitor.repository.projection.MonitoringFactRow;
 import com.geomonitor.repository.projection.MonitoringQuestionRow;
@@ -86,7 +86,7 @@ final class ApiCollectionStrategy implements CollectionStrategy {
             if (stopped != null) {
                 return new CollectionSample(null, null, List.of(), stopped, null, attempts);
             }
-            var started = LocalDateTime.now(ZoneOffset.UTC);
+            var started = LocalDateTime.now(BusinessTime.OFFSET);
             PlatformClient.Response response;
             try {
                 String key = keys.resolve(channel.id(), channel.adapterCode());
@@ -95,7 +95,7 @@ final class ApiCollectionStrategy implements CollectionStrategy {
             } catch (IllegalStateException unavailable) {
                 response = PlatformClient.Response.failed("API_CONFIGURATION_INVALID");
             }
-            attempts.add(new CollectionSample.Attempt(started, LocalDateTime.now(ZoneOffset.UTC), response.failure()));
+            attempts.add(new CollectionSample.Attempt(started, LocalDateTime.now(BusinessTime.OFFSET), response.failure()));
             if (response.failure() == null || !RETRYABLE.contains(response.failure()) || retry >= retries
                     || (response.retryAfterSeconds() != null && response.retryAfterSeconds() > 3)) {
                 var citations = response.citations().stream()

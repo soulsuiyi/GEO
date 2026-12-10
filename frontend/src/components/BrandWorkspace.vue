@@ -1,5 +1,5 @@
 <script setup>
-import { beijingInputToUtc, toBeijingInput } from '../beijingTime.js'
+import { toBeijingInput } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
@@ -78,8 +78,7 @@ function editFact(row, mode) {
 function saveFact() {
   run(async() => {
     const {mode,row,data:raw}=editor.value
-    const data={...raw,effectiveAt:beijingInputToUtc(raw.effectiveAt)?.slice(0, -1) ?? null,
-      expiresAt:beijingInputToUtc(raw.expiresAt)?.slice(0, -1) ?? null}
+    const data={...raw,effectiveAt:raw.effectiveAt || null, expiresAt:raw.expiresAt || null}
     if (mode==='new') await request.post(base.value,data,props.config)
     if (mode==='revise') await request.post(base.value+'/'+row.id+'/revisions',data,props.config)
     if (mode==='submit') await request.post(base.value+'/'+row.id+'/revisions/'+row.revisionId+'/submit',data,props.config)

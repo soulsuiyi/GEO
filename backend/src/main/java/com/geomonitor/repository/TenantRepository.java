@@ -37,7 +37,7 @@ public class TenantRepository {
     }
 
     public void revokeEnterpriseSessions(long id) {
-        db.sql("UPDATE auth_session SET revoked_at=UTC_TIMESTAMP(6) WHERE enterprise_id=? AND revoked_at IS NULL")
+        db.sql("UPDATE auth_session SET revoked_at=CURRENT_TIMESTAMP(6) WHERE enterprise_id=? AND revoked_at IS NULL")
                     .param(id).update();
     }
 
@@ -72,7 +72,7 @@ public class TenantRepository {
 
     public void revokeMemberSessions(long enterprise, long id) {
         db.sql("""
-                    UPDATE auth_session SET revoked_at=UTC_TIMESTAMP(6)
+                    UPDATE auth_session SET revoked_at=CURRENT_TIMESTAMP(6)
                     WHERE enterprise_id=? AND user_id=? AND revoked_at IS NULL
                     """).params(enterprise, id).update();
     }

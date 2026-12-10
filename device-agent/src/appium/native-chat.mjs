@@ -1,3 +1,4 @@
+import { parseLeaseTime } from '../lease-time.mjs'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -52,7 +53,7 @@ export async function nativeChat(env, { profileVariable, platformCode, channelCo
 
   async function duringLease(ref, expiresAt, failed, perform) {
     if (ref !== sessionRef) return failed('SESSION_MISMATCH')
-    const leaseEnd = Date.parse(expiresAt ? expiresAt + 'Z' : '')
+    const leaseEnd = parseLeaseTime(expiresAt)
     if (!Number.isFinite(leaseEnd)) return failed('LEASE_EXPIRED')
     // 留出关闭 Appium 会话和回写结果的时间，过期后停止发设备命令。
     const deadline = leaseEnd - 8_000

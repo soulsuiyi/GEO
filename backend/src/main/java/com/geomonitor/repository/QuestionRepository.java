@@ -76,7 +76,7 @@ public class QuestionRepository {
 
     public void enable(long enterpriseId, long brandId, long id, long userId) {
         db.sql("""
-                    UPDATE question SET status='ACTIVE',confirmed_by=?,confirmed_at=UTC_TIMESTAMP(6)
+                    UPDATE question SET status='ACTIVE',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP(6)
                     WHERE enterprise_id=? AND brand_id=? AND id=? AND status<>'ACTIVE'
                     """).params(userId,enterpriseId,brandId,id).update();
     }

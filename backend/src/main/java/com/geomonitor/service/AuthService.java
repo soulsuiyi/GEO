@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.PlatformRole;
 import com.geomonitor.common.enums.RecordStatus;
 import com.geomonitor.dto.AuthTokens;
@@ -76,7 +77,7 @@ public class AuthService {
             throw unauthorized();
         }
         // 在同一事务内锁定并轮换会话，防止并发刷新重复使用同一令牌。
-        AuthSession session = repository.lockSessionByRefreshToken(hash(refreshToken), Timestamp.from(clock.instant())).orElseThrow(AuthService::unauthorized);
+        AuthSession session = repository.lockSessionByRefreshToken(hash(refreshToken), LocalDateTime.now(clock.withZone(BusinessTime.OFFSET))).orElseThrow(AuthService::unauthorized);
         checkScope(session.userId(), session.enterpriseId());
         revoke(session.id());
         return issue(session.userId(), session.enterpriseId());
@@ -109,7 +110,7 @@ public class AuthService {
             throw unauthorized();
         }
         // JWT 只提供用户和会话标识；企业归属、角色和账号状态以数据库为准。
-        AuthSession session = repository.findSession(sessionId, userId, Timestamp.from(clock.instant())).orElseThrow(AuthService::unauthorized);
+        AuthSession session = repository.findSession(sessionId, userId, LocalDateTime.now(clock.withZone(BusinessTime.OFFSET))).orElseThrow(AuthService::unauthorized);
         String role = checkScope(userId, session.enterpriseId());
         return new Viewer(userId, session.enterpriseId(), role, session.id());
     }
@@ -129,7 +130,7 @@ public class AuthService {
         String refreshToken = randomToken();
         Instant now = clock.instant();
         // 数据库只保存刷新令牌的哈希，原始令牌随登录或刷新响应交给客户端。
-        long sessionId = repository.insertSession(userId, enterpriseId, hash(refreshToken), Timestamp.from(now.plus(7, ChronoUnit.DAYS)));
+        long sessionId = repository.insertSession(userId, enterpriseId, hash(refreshToken), LocalDateTime.ofInstant(now.plus(7, ChronoUnit.DAYS), BusinessTime.OFFSET));
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer("geo-monitor").subject(Long.toString(userId))
                 .id(Long.toString(sessionId)).issuedAt(now).expiresAt(now.plus(2, ChronoUnit.HOURS)).build();
         return new AuthTokens(jwtEncoder.encode(JwtEncoderParameters.from(

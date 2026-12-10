@@ -73,7 +73,7 @@ public class PlatformConfigRepository {
     public void cancelPreviousTasks(long channelId) {
         db.sql("""
                 UPDATE monitor_task SET status='CANCELLED',outcome_code='CHANNEL_REBOUND',
-                    completed_at=UTC_TIMESTAMP(6),next_retry_at=NULL
+                    completed_at=CURRENT_TIMESTAMP(6),next_retry_at=NULL
                 WHERE channel_id=? AND adapter_code IS NOT NULL AND status IN ('PENDING','RETRY_WAIT','PAUSED')
                 """).param(channelId).update();
     }

@@ -1,7 +1,6 @@
 package com.geomonitor.service;
 
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.EnterpriseRole;
 import com.geomonitor.common.enums.EnumCodes;
 import com.geomonitor.common.enums.GapType;
@@ -461,7 +461,7 @@ public class MonitoringService {
                                    LocalDateTime start, String platformSnapshot) {}
 
     private static LocalDateTime now() {
-        return LocalDateTime.now(ZoneOffset.UTC);
+        return LocalDateTime.now(BusinessTime.OFFSET);
     }
 
     private String write(Object value) {

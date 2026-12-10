@@ -56,7 +56,7 @@ public class DeviceCollectionRepository {
     public void enqueue(long enterprise, long brand, long batch, long question, long channel, String snapshot, String adapterCode) {
         db.sql("""
                 INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,query_params,adapter_code)
-                VALUES (?,?,?,?,?,1,UTC_TIMESTAMP(6),?,?)
+                VALUES (?,?,?,?,?,1,CURRENT_TIMESTAMP(6),?,?)
                 """).params(enterprise, brand, batch, question, channel, snapshot, adapterCode).update();
     }
 
@@ -180,11 +180,11 @@ public class DeviceCollectionRepository {
                 JOIN monitor_task t ON t.enterprise_id=g.enterprise_id AND t.brand_id=g.brand_id AND t.channel_id=c.id
                 JOIN brand b ON b.enterprise_id=t.enterprise_id AND b.id=t.brand_id AND b.status='ACTIVE'
                 """ + READY_SESSION + """
-                 AND d.id=:device AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=UTC_TIMESTAMP(6))
+                 AND d.id=:device AND (d.lease_expires_at IS NULL OR d.lease_expires_at<=CURRENT_TIMESTAMP(6))
                  AND t.status IN ('PENDING','RETRY_WAIT','PAUSED')
                  AND c.enabled=TRUE AND p.enabled=TRUE AND c.adapter_code=t.adapter_code
                  AND (:adapter IS NULL OR t.adapter_code=:adapter)
-                 AND COALESCE(t.next_retry_at,t.scheduled_at)<=UTC_TIMESTAMP(6)
+                 AND COALESCE(t.next_retry_at,t.scheduled_at)<=CURRENT_TIMESTAMP(6)
                  AND (:platform IS NULL OR p.code=:platform) AND (:channel IS NULL OR c.code=:channel)
                  AND (:ref IS NULL OR s.session_ref=:ref)
                 ORDER BY t.scheduled_at,t.id,s.id LIMIT 1 FOR UPDATE
@@ -197,13 +197,13 @@ public class DeviceCollectionRepository {
     public void expire(long enterprise, int maxAttempts) {
         db.sql("""
                 UPDATE monitor_task t JOIN monitor_attempt m ON m.task_id=t.id AND m.status='RUNNING'
-                SET m.status='EXPIRED',m.finished_at=UTC_TIMESTAMP(6),m.error_code='LEASE_EXPIRED',
-                    m.duration_ms=TIMESTAMPDIFF(MICROSECOND,m.started_at,UTC_TIMESTAMP(6)) DIV 1000,
+                SET m.status='EXPIRED',m.finished_at=CURRENT_TIMESTAMP(6),m.error_code='LEASE_EXPIRED',
+                    m.duration_ms=TIMESTAMPDIFF(MICROSECOND,m.started_at,CURRENT_TIMESTAMP(6)) DIV 1000,
                     t.status=IF(m.attempt_no>=?,'FAILED','RETRY_WAIT'),
-                    t.completed_at=IF(m.attempt_no>=?,UTC_TIMESTAMP(6),NULL),
-                    t.outcome_code='LEASE_EXPIRED',t.next_retry_at=UTC_TIMESTAMP(6),
+                    t.completed_at=IF(m.attempt_no>=?,CURRENT_TIMESTAMP(6),NULL),
+                    t.outcome_code='LEASE_EXPIRED',t.next_retry_at=CURRENT_TIMESTAMP(6),
                     t.lease_token=NULL,t.lease_expires_at=NULL
-                WHERE t.enterprise_id=? AND t.status='RUNNING' AND t.lease_expires_at<=UTC_TIMESTAMP(6)
+                WHERE t.enterprise_id=? AND t.status='RUNNING' AND t.lease_expires_at<=CURRENT_TIMESTAMP(6)
                     AND m.collection_session_id IS NOT NULL
                 """).params(maxAttempts, maxAttempts, enterprise).update();
     }
@@ -211,8 +211,8 @@ public class DeviceCollectionRepository {
     public LocalDateTime claim(long enterprise, long device, DeviceTaskCandidateRow task, String token, int seconds) {
         db.sql("""
                 UPDATE monitor_task SET status='RUNNING',lease_token=UUID_TO_BIN(?),
-                    lease_expires_at=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)),
-                    dispatched_at=UTC_TIMESTAMP(6),started_at=COALESCE(started_at,UTC_TIMESTAMP(6)),next_retry_at=NULL
+                    lease_expires_at=TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(6)),
+                    dispatched_at=CURRENT_TIMESTAMP(6),started_at=COALESCE(started_at,CURRENT_TIMESTAMP(6)),next_retry_at=NULL
                 WHERE id=? AND enterprise_id=?
                 """).params(token, seconds, task.taskId(), enterprise).update();
         LocalDateTime expires = db.sql("SELECT lease_expires_at FROM monitor_task WHERE id=?")
@@ -223,7 +223,7 @@ public class DeviceCollectionRepository {
                 .param(task.taskId()).query(Integer.class).single();
         db.sql("""
                 INSERT INTO monitor_attempt(task_id,attempt_no,device_id,status,started_at,collection_account_id,collection_session_id)
-                VALUES (?,?,?,'RUNNING',UTC_TIMESTAMP(6),?,?)
+                VALUES (?,?,?,'RUNNING',CURRENT_TIMESTAMP(6),?,?)
                 """).params(task.taskId(), sequence, device, task.accountId(), task.sessionId()).update();
         return expires;
     }
@@ -232,7 +232,7 @@ public class DeviceCollectionRepository {
         return db.sql("""
                 SELECT t.id AS task_id,t.brand_id,t.batch_id,m.id AS attempt_id,m.attempt_no,
                        m.collection_account_id AS account_id,m.collection_session_id AS session_id,
-                       t.channel_id,t.status,(t.lease_expires_at>UTC_TIMESTAMP(6)) AS lease_valid
+                       t.channel_id,t.status,(t.lease_expires_at>CURRENT_TIMESTAMP(6)) AS lease_valid
                 FROM monitor_task t JOIN monitor_attempt m ON m.task_id=t.id
                 WHERE t.enterprise_id=? AND t.id=? AND m.device_id=? AND t.lease_token=UUID_TO_BIN(?)
                     AND m.collection_session_id IS NOT NULL
@@ -248,7 +248,7 @@ public class DeviceCollectionRepository {
                 SELECT enterprise_id,brand_id,id,'REAL','AUTOMATED',query_params->>'$.question',
                     IF(JSON_TYPE(query_params->'$.standardAnswer')='NULL',NULL,query_params->>'$.standardAnswer'),
                     query_params->'$.facts',
-                    JSON_OBJECT('channelId',channel_id,'deviceSessionId',?),?,?,UTC_TIMESTAMP(6)
+                    JSON_OBJECT('channelId',channel_id,'deviceSessionId',?),?,?,CURRENT_TIMESTAMP(6)
                 FROM monitor_task WHERE enterprise_id=? AND id=?
                 """).param(lease.sessionId()).param(answer).param(model).param(enterprise)
                 .param(lease.taskId()).update(key, "id");
@@ -263,15 +263,15 @@ public class DeviceCollectionRepository {
     public void finish(long enterprise, long device, DeviceTaskLeaseRow lease, String token,
                        String taskStatus, String attemptStatus, String outcome, String diagnostic) {
         db.sql("""
-                UPDATE monitor_attempt SET status=?,error_code=?,diagnostic_code=?,finished_at=UTC_TIMESTAMP(6),
-                    duration_ms=TIMESTAMPDIFF(MICROSECOND,started_at,UTC_TIMESTAMP(6)) DIV 1000 WHERE id=?
+                UPDATE monitor_attempt SET status=?,error_code=?,diagnostic_code=?,finished_at=CURRENT_TIMESTAMP(6),
+                    duration_ms=TIMESTAMPDIFF(MICROSECOND,started_at,CURRENT_TIMESTAMP(6)) DIV 1000 WHERE id=?
                 """).param(attemptStatus).param("SUCCEEDED".equals(attemptStatus) ? null : outcome)
                 .param(diagnostic).param(lease.attemptId()).update();
         db.sql("""
                 UPDATE monitor_task SET status=:status,outcome_code=:outcome,
-                    completed_at=IF(:status IN ('SUCCEEDED','FAILED','CANCELLED'),UTC_TIMESTAMP(6),NULL),
-                    next_retry_at=IF(:status='RETRY_WAIT',TIMESTAMPADD(SECOND,15,UTC_TIMESTAMP(6)),NULL),
-                    lease_expires_at=UTC_TIMESTAMP(6),
+                    completed_at=IF(:status IN ('SUCCEEDED','FAILED','CANCELLED'),CURRENT_TIMESTAMP(6),NULL),
+                    next_retry_at=IF(:status='RETRY_WAIT',TIMESTAMPADD(SECOND,15,CURRENT_TIMESTAMP(6)),NULL),
+                    lease_expires_at=CURRENT_TIMESTAMP(6),
                     lease_token=IF(:status='SUCCEEDED',lease_token,NULL)
                 WHERE enterprise_id=:enterprise AND id=:id
                 """).param("status", taskStatus).param("outcome", outcome)

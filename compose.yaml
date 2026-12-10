@@ -8,7 +8,7 @@ services:
       MYSQL_USER: geo_monitor
       MYSQL_PASSWORD: ${GEO_DB_PASSWORD:?Set GEO_DB_PASSWORD in the Compose environment file}
       MYSQL_ROOT_PASSWORD: ${GEO_MYSQL_ROOT_PASSWORD:?Set GEO_MYSQL_ROOT_PASSWORD in the Compose environment file}
-      TZ: UTC
+      TZ: Asia/Shanghai
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -36,7 +36,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: mysql
       GEO_SERVER_ADDRESS: 0.0.0.0
-      GEO_DB_URL: jdbc:mysql://mysql:3306/geo_monitor?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+      GEO_DB_URL: jdbc:mysql://mysql:3306/geo_monitor?sslMode=REQUIRED&connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true
       GEO_DB_USER: geo_monitor
       GEO_DB_PASSWORD: ${GEO_DB_PASSWORD:?Set GEO_DB_PASSWORD in the Compose environment file}
       GEO_JWT_SECRET: ${GEO_JWT_SECRET:?Set GEO_JWT_SECRET in the Compose environment file}

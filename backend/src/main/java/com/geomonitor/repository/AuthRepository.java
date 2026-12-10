@@ -1,6 +1,6 @@
 package com.geomonitor.repository;
 
-import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,7 +28,7 @@ public class AuthRepository {
                 """).param(login).query(UserAccount.class).optional();
     }
 
-    public Optional<AuthSession> lockSessionByRefreshToken(byte[] refreshTokenHash, Timestamp now) {
+    public Optional<AuthSession> lockSessionByRefreshToken(byte[] refreshTokenHash, LocalDateTime now) {
         return db.sql("""
                 SELECT id, user_id, enterprise_id FROM auth_session
                 WHERE refresh_token_hash = ? AND revoked_at IS NULL AND expires_at > ? FOR UPDATE
@@ -36,7 +36,7 @@ public class AuthRepository {
                 .query(AuthSession.class).optional();
     }
 
-    public Optional<AuthSession> findSession(long sessionId, long userId, Timestamp now) {
+    public Optional<AuthSession> findSession(long sessionId, long userId, LocalDateTime now) {
         return db.sql("""
                 SELECT id, user_id, enterprise_id FROM auth_session
                 WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?
@@ -69,7 +69,7 @@ public class AuthRepository {
                 """).params(userId, enterpriseId).query(String.class).optional();
     }
 
-    public long insertSession(long userId, Long enterpriseId, byte[] refreshTokenHash, Timestamp expiresAt) {
+    public long insertSession(long userId, Long enterpriseId, byte[] refreshTokenHash, LocalDateTime expiresAt) {
         var key = new GeneratedKeyHolder();
         db.sql("""
                 INSERT INTO auth_session (user_id, enterprise_id, session_scope, refresh_token_hash, expires_at)
@@ -82,7 +82,7 @@ public class AuthRepository {
     }
 
     public void revokeSession(long id) {
-        db.sql("UPDATE auth_session SET revoked_at = UTC_TIMESTAMP(6) WHERE id = ? AND revoked_at IS NULL")
+        db.sql("UPDATE auth_session SET revoked_at = CURRENT_TIMESTAMP(6) WHERE id = ? AND revoked_at IS NULL")
                 .param(id).update();
     }
 }
