@@ -43,6 +43,7 @@ import com.geomonitor.repository.projection.MonitoringFactRow;
 import com.geomonitor.repository.projection.MonitoringFailureRow;
 import com.geomonitor.repository.projection.MonitoringQuestionRow;
 import com.geomonitor.repository.projection.MonitoringResultRow;
+import com.geomonitor.repository.projection.ReportCitationRow;
 import com.geomonitor.repository.projection.MonitoringTrendRow;
 import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
 import com.geomonitor.repository.projection.PageRows;
@@ -150,10 +151,16 @@ public class MonitoringService {
         return repository.report(actor.enterpriseId(), brandId, id).orElseThrow(KnowledgeService::notFound);
     }
 
-    public List<MonitoringResultRow> results(Viewer actor, long brandId, long id) {
+    @Transactional(readOnly = true)
+    public ReportResults results(Viewer actor, long brandId, long id) {
         DiagnosisReportRow report = report(actor, brandId, id);
-        return repository.results(actor.enterpriseId(), brandId, report.batchId());
+        return new ReportResults(repository.results(actor.enterpriseId(), brandId, report.batchId()),
+                repository.reportCitations(actor.enterpriseId(), brandId, report.batchId()).stream()
+                        .collect(Collectors.groupingBy(ReportCitationRow::resultId)));
     }
+
+    /** 报告回答与按回答 ID 分组的引用，供接口组装。 */
+    public record ReportResults(List<MonitoringResultRow> rows, Map<Long, List<ReportCitationRow>> citations) {}
 
     public List<MonitoringTrendRow> trends(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
@@ -396,7 +403,7 @@ public class MonitoringService {
                 write(Map.of("simulated", false, "channelId", channel.id())), sample.answer(), sample.model(), finished);
         int sequence = 1;
         for (var citation : sample.citations()) {
-            repository.insertCitation(result, sequence++, citation.url(), citation.snippet());
+            repository.insertCitation(result, sequence++, citation.url(), citation.snippet(), citation.origin());
         }
     }
 

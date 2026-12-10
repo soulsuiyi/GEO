@@ -99,7 +99,7 @@ final class ApiCollectionStrategy implements CollectionStrategy {
             if (response.failure() == null || !RETRYABLE.contains(response.failure()) || retry >= retries
                     || (response.retryAfterSeconds() != null && response.retryAfterSeconds() > 3)) {
                 var citations = response.citations().stream()
-                        .map(c -> new CollectionSample.Citation(c.url(), c.snippet())).toList();
+                        .map(c -> new CollectionSample.Citation(c.url(), c.snippet(), c.origin())).toList();
                 return new CollectionSample(response.answer(), response.model(), citations, response.failure(), null, attempts);
             }
             // 较长的 Retry-After 留到下一批处理，避免提前发送或长时间占用请求线程。

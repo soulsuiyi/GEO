@@ -90,7 +90,7 @@ final class ChatCompletionsTransport {
             if (answer.isBlank()) return Response.failed("API_EMPTY_ANSWER");
             String returnedModel = payload.path("model").asText(model);
             return new Response(answer, returnedModel.substring(0, Math.min(100, returnedModel.length())),
-                    citations(payload, message), null);
+                    ModelAnswerCitations.merge(answer, citations(payload, message)), null);
         } catch (ExecutionException failure) {
             return Response.failed(failure.getCause() instanceof java.net.http.HttpTimeoutException
                     ? "API_TIMEOUT" : "API_NETWORK_ERROR");

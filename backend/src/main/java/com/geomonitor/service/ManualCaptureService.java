@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geomonitor.common.enums.CitationOrigin;
 import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.EnterpriseRole;
 import com.geomonitor.common.enums.EnumCodes;
@@ -145,7 +146,7 @@ public class ManualCaptureService {
             result = reviews.publishResult(item, batch);
             int sequence = 1;
             for (var citation : readCitations(item.citations())) {
-                monitoring.insertCitation(result, sequence++, citation.url(), citation.snippet());
+                monitoring.insertCitation(result, sequence++, citation.url(), citation.snippet(), CitationOrigin.MANUAL);
             }
             if (item.screenshotFileId() != null) {
                 evidence.linkScreenshot(item.enterpriseId(), brand, result, item.screenshotFileId());

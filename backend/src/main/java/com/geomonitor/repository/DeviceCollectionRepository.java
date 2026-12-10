@@ -117,7 +117,7 @@ public class DeviceCollectionRepository {
 
     public List<DeviceCaptureCitationRow> citations(long result) {
         return db.sql("""
-                SELECT source_url AS url,cited_snippet AS snippet FROM monitor_citation
+                SELECT source_url AS url,cited_snippet AS snippet,origin,verification_status FROM monitor_citation
                 WHERE result_id=? ORDER BY sequence_no
                 """).param(result).query(DeviceCaptureCitationRow.class).list();
     }

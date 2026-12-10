@@ -80,7 +80,9 @@ public class MonitoringController {
 
     @GetMapping("/reports/{id}/results")
     public List<MonitoringResultResponse> results(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
-        return monitoring.results(auth.current(jwt), brandId, id).stream().map(MonitoringResultResponse::from).toList();
+        var report = monitoring.results(auth.current(jwt), brandId, id);
+        return report.rows().stream().map(row -> MonitoringResultResponse.from(
+                row, report.citations().getOrDefault(row.id(), List.of()))).toList();
     }
 
     @GetMapping("/reports/{id}/channel-comparison")

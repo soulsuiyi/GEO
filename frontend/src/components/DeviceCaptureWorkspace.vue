@@ -8,6 +8,7 @@ import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
 import { captureDiagnosticLabel, channelLabel, channelStatusLabel, isChannelReady } from '../collectionChannels.js'
 import PlatformChannelCards from './PlatformChannelCards.vue'
+import CitationEvidenceList from './CitationEvidenceList.vue'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
 const emit = defineEmits(['batches-updated'])
@@ -193,11 +194,7 @@ onBeforeUnmount(() => {
     <section v-if="result" class="capture-evidence">
       <div class="capture-actions workspace-toolbar workspace-toolbar--center workspace-toolbar--split"><h3 class="toolbar-title">回答与证据</h3><ElButton @click="closeResult">关闭</ElButton></div>
       <p class="capture-answer">{{ result.answer }}</p>
-      <ul v-if="result.citations.length">
-        <li v-for="citation in result.citations" :key="citation.url">
-          <a :href="citation.url" target="_blank" rel="noopener noreferrer">{{ citation.snippet || citation.url }}</a>
-        </li>
-      </ul>
+      <CitationEvidenceList :citations="result.citations" />
       <img v-if="image" :src="image" alt="本轮采集的回答截图">
     </section>
   </details>

@@ -8,6 +8,7 @@ import { useListPage } from '../api/listPage.js'
 import ListPagination from './ListPagination.vue'
 import { channelLabel, channelStatusLabel, isChannelReady } from '../collectionChannels.js'
 import PlatformChannelCards from './PlatformChannelCards.vue'
+import CitationEvidenceList from './CitationEvidenceList.vue'
 import DeviceCaptureWorkspace from './DeviceCaptureWorkspace.vue'
 import ManualCaptureWorkspace from './ManualCaptureWorkspace.vue'
 import ChannelComparisonWorkspace from './ChannelComparisonWorkspace.vue'
@@ -109,6 +110,8 @@ function showFailures() {
 }
 
 const failureReason = code => failureLabels[code] || code || '未记录原因'
+const citationsFor = row => row.citations ?? (row.sourceUrl || row.citedSnippet
+  ? [{ url: row.sourceUrl, snippet: row.citedSnippet }] : [])
 const requestDuration = milliseconds => milliseconds == null ? '未记录耗时'
   : milliseconds < 1000 ? milliseconds + ' 毫秒' : (milliseconds / 1000).toFixed(3) + ' 秒'
 function selectBrand(value){
@@ -356,10 +359,7 @@ onMounted(()=>run(async()=>{
         <thead><tr><th>平台 / 来源</th><th>问题与回答</th><th>引用片段</th><th v-if="gapWriter">操作</th></tr></thead>
         <tbody><tr v-for="row in evidence" :key="row.id"><td>{{ row.platform }} / {{ row.sourceLayer }}</td>
           <td><strong>{{ row.questionSnapshot }}</strong><p>{{ row.answerFullText }}</p></td>
-          <td><span v-if="row.sourceUrl">{{ row.sourceUrl }}</span>
-            <p v-if="row.citedSnippet">{{ row.citedSnippet }}</p>
-            <span v-if="!row.sourceUrl && !row.citedSnippet">无引用</span>
-          </td>
+          <td><CitationEvidenceList :citations="citationsFor(row)" /></td>
           <td v-if="gapWriter"><ElButton text :disabled="busy" @click="recordGap(row)">记录缺口</ElButton></td></tr>
           <tr v-if="!evidence.length"><td :colspan="gapWriter ? 4 : 3" class="empty">本批次暂无成功回答</td></tr>
         </tbody>

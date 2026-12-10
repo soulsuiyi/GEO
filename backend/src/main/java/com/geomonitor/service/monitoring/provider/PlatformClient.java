@@ -2,6 +2,8 @@ package com.geomonitor.service.monitoring.provider;
 
 import java.util.List;
 
+import com.geomonitor.common.enums.CitationOrigin;
+
 /** 模型平台适配接口。调用端只传问题正文，供应商凭据由适配器读取。 */
 public interface PlatformClient {
     /** 对应数据库 platform.code。新增供应商时注册同编码的适配器及 API 渠道。 */
@@ -23,8 +25,11 @@ public interface PlatformClient {
      *
      * @param url 引用来源链接
      * @param snippet 对应原文片段，供应商未返回时为空
+     * @param origin 引用的数据来源
      */
-    record Citation(String url, String snippet) {}
+    record Citation(String url, String snippet, CitationOrigin origin) {
+        public Citation(String url, String snippet) { this(url, snippet, CitationOrigin.API_STRUCTURED); }
+    }
 
     /**
      * 供应商适配后的采集响应。

@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geomonitor.common.enums.CitationOrigin;
 import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.CollectionLoginStatus;
 import com.geomonitor.common.enums.DeviceTaskOutcome;
@@ -195,7 +196,7 @@ public class DeviceCollectionService {
             long result = tasks.saveResult(enterprise, lease, answer, model);
             int sequence = 1;
             for (DeviceCaptureCitation citation : citations) {
-                monitoring.insertCitation(result, sequence++, citation.url(), citation.snippet());
+                monitoring.insertCitation(result, sequence++, citation.url(), citation.snippet(), CitationOrigin.DEVICE_PAGE);
             }
             if (screenshot != null) {
                 tasks.saveScreenshot(enterprise, lease.brandId(), result, screenshot);

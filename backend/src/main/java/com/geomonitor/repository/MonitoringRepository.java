@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
+import com.geomonitor.common.enums.CitationOrigin;
 import com.geomonitor.entity.MonitoringGap;
 import com.geomonitor.entity.MonitoringPlan;
 import com.geomonitor.repository.projection.DiagnosisReportRow;
@@ -22,6 +23,7 @@ import com.geomonitor.repository.projection.MonitoringFactRow;
 import com.geomonitor.repository.projection.MonitoringFailureRow;
 import com.geomonitor.repository.projection.MonitoringQuestionRow;
 import com.geomonitor.repository.projection.MonitoringResultRow;
+import com.geomonitor.repository.projection.ReportCitationRow;
 import com.geomonitor.repository.projection.MonitoringTrendRow;
 import com.geomonitor.repository.projection.StoredMonitoringPlanRow;
 import com.geomonitor.repository.projection.PageRows;
@@ -69,6 +71,17 @@ public class MonitoringRepository {
                 LEFT JOIN monitor_citation ci ON ci.result_id=r.id AND ci.sequence_no=1
                 WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=? ORDER BY r.id
                 """).params(enterpriseId, brandId, batchId).query(MonitoringResultRow.class).list();
+    }
+
+    public List<ReportCitationRow> reportCitations(long enterprise, long brand, long batch) {
+        return db.sql("""
+                SELECT c.result_id,c.sequence_no,c.source_url AS url,c.cited_snippet AS snippet,
+                       c.origin,c.verification_status
+                FROM monitor_citation c JOIN monitor_result r ON r.id=c.result_id
+                JOIN monitor_task t ON t.id=r.task_id AND t.enterprise_id=r.enterprise_id AND t.brand_id=r.brand_id
+                WHERE r.enterprise_id=? AND r.brand_id=? AND t.batch_id=?
+                ORDER BY c.result_id,c.sequence_no
+                """).params(enterprise, brand, batch).query(ReportCitationRow.class).list();
     }
 
     public List<MonitoringTrendRow> trends(long enterpriseId, long brandId, String ruleVersion) {
@@ -271,8 +284,8 @@ public class MonitoringRepository {
 
     public void insertSimulatedCitation(long result, boolean valid) {
         db.sql("""
-                INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status)
-                VALUES (?,1,'https://example.invalid/simulated','模拟引用片段',?)
+                INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status,origin)
+                VALUES (?,1,'https://example.invalid/simulated','模拟引用片段',?,'SIMULATED')
                 """).params(result,valid?"VALID":"INVALID").update();
     }
 
@@ -420,12 +433,12 @@ public class MonitoringRepository {
     }
 
     /** 保存实际返回的引用，初始状态为待核验。 */
-    public void insertCitation(long result, int sequence, String url, String snippet) {
+    public void insertCitation(long result, int sequence, String url, String snippet, CitationOrigin origin) {
         db.sql("""
-                INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status)
-                VALUES (:result,:sequence,:url,:snippet,'PENDING')
+                INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,verification_status,origin)
+                VALUES (:result,:sequence,:url,:snippet,'PENDING',:origin)
                 """).param("result", result).param("sequence", sequence)
-                .param("url", url).param("snippet", snippet).update();
+                .param("url", url).param("snippet", snippet).param("origin", origin.name()).update();
     }
 
     public void finishBatch(long enterprise, long brand, long batch, LocalDateTime end) {
