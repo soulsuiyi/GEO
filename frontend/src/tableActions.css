@@ -1,0 +1,54 @@
+/* 表格操作与状态标签共用尺寸，保留按钮自己的交互反馈。 */
+.workspace table {
+  --table-control-height: 24px;
+  --table-control-radius: 4px;
+}
+
+.workspace table td .el-tag {
+  --el-tag-border-radius: var(--table-control-radius);
+  height: var(--table-control-height);
+}
+
+.workspace table td .el-button {
+  --table-action-color: #324666;
+  --table-action-background: #f4f7fb;
+  --table-action-border: #dbe4f1;
+  --table-action-hover: #e8eff8;
+  min-height: var(--table-control-height);
+  height: auto;
+  margin: 2px 0;
+  padding: 0 9px;
+  border: 1px solid var(--table-action-border);
+  border-radius: var(--table-control-radius);
+  background: var(--table-action-background);
+  color: var(--table-action-color);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.workspace table td .el-button + .el-button { margin-inline-start: 6px; }
+
+.workspace table td .el-button--primary {
+  --table-action-color: #2850a4;
+  --table-action-background: #edf3ff;
+  --table-action-border: #c4d5f6;
+  --table-action-hover: #e1ebff;
+}
+
+.workspace table td .el-button--danger {
+  --table-action-color: #9b253a;
+  --table-action-background: #fff0f2;
+  --table-action-border: #f1c7ce;
+  --table-action-hover: #ffe3e8;
+}
+
+.workspace table td .el-button:not(:disabled, .is-disabled):hover {
+  background: var(--table-action-hover);
+}
+
+.workspace table td .el-button:is(:disabled, .is-disabled) {
+  color: #64748b;
+  background: #f3f5f8;
+  border-color: #e0e6ee;
+}
