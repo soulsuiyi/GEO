@@ -28,6 +28,7 @@ const sameQuestionsBatch=ref('')
 const platformIds=ref([])
 const questionLimit=ref(1)
 const failures=ref([])
+const failureHeading = ref(null)
 const evidence=ref([])
 const gaps=ref([])
 const gapForm=ref(null)
@@ -47,6 +48,7 @@ const isApiReport=computed(()=>detail.value?.ruleVersion==='API-CAPTURE-V1')
 const invalidQuestionLimit=computed(()=>options.value.mode==='API' && !sameQuestionsBatch.value &&
   (!Number.isInteger(questionLimit.value) || questionLimit.value<1 || questionLimit.value>10))
 const statuses={SUCCEEDED:'成功',PARTIAL:'部分失败',FAILED:'失败'}
+const statusTypes = { SUCCEEDED: 'success', PARTIAL: 'warning', FAILED: 'danger' }
 const failureLabels={API_CHANNEL_DISABLED:'渠道已停用或已更换采集实现',API_KEY_MISSING:'未配置平台密钥',API_TIMEOUT:'调用超时',API_EMPTY_ANSWER:'平台未返回回答',API_RESPONSE_ERROR:'响应格式异常',API_NETWORK_ERROR:'连接异常',API_ENDPOINT_INVALID:'端点配置无效',API_CONFIGURATION_INVALID:'接口配置无效',API_INTERRUPTED:'调用中断',API_HTTP_401:'鉴权失败',API_HTTP_429:'平台限流',API_PLAN_PAUSED:'计划已暂停',API_BATCH_TIMEOUT:'达到批次时限'}
 const pct=value=>value===null || value===undefined ? '无样本' : value+'%'
 
@@ -99,6 +101,11 @@ async function open(id){
   gaps.value=data[2].data
   failures.value=data[3].data
   gapForm.value=null
+}
+
+function showFailures() {
+  failureHeading.value?.focus({ preventScroll: true })
+  failureHeading.value?.scrollIntoView({ block: 'start' })
 }
 function selectBrand(value){
   run(async()=>{
@@ -270,19 +277,36 @@ onMounted(()=>run(async()=>{
     </table></div>
     <ListPagination :page="reportPage" :total="reportTotal" :size="reportSize" :disabled="busy" @change="run(() => loadReports($event))" />
     <section v-if="detail">
-      <div class="page-heading workspace-toolbar workspace-toolbar--center"><h2>报告 {{ detail.id }}</h2>
-        <ElTag :type="isApiReport ? 'success' : 'warning'">{{ isApiReport ? '真实 API 采集' : '模拟采集' }}</ElTag>
+      <div class="page-heading workspace-toolbar workspace-toolbar--center">
+        <div class="report-heading">
+          <h2>报告 {{ detail.id }}</h2>
+          <ElTag :type="isApiReport ? 'success' : 'warning'">{{ isApiReport ? '真实 API 采集' : '模拟采集' }}</ElTag>
+        </div>
         <ElButton v-if="writer && !detail.planId" :disabled="busy" @click="startPlan(detail.id)">转为持续监控</ElButton>
       </div>
-      <div v-if="isApiReport" class="table-wrap"><table>
-        <thead><tr><th>平台</th><th>来源层</th><th>问题数</th><th>成功</th><th>失败</th><th>状态</th></tr></thead>
-        <tbody><tr v-for="row in summary" :key="row.platform+row.layer">
-          <td>{{ row.platform }}</td><td>{{ row.layer }}</td><td>{{ row.samples }}</td>
-          <td>{{ row.succeeded }}</td><td>{{ row.failed }}</td><td>{{ statuses[row.status] }}</td>
-        </tr></tbody>
-      </table>
-      <p>真实回答已保存，指标待核验。</p>
-      </div>
+      <section v-if="isApiReport" class="capture-summary" aria-label="采集结果">
+        <h3>采集结果</h3>
+        <ul class="capture-summary-list">
+          <li v-for="row in summary" :key="row.platform + row.layer" class="capture-summary-row">
+            <div class="capture-summary-platform">
+              <strong>{{ row.platform }}</strong>
+              <span>{{ row.layer }}</span>
+            </div>
+            <dl class="capture-counts">
+              <div><dt>题目</dt><dd>{{ row.samples }}</dd></div>
+              <div><dt>成功</dt><dd class="capture-success">{{ row.succeeded }}</dd></div>
+              <div><dt>失败</dt><dd :class="{ 'capture-failure': row.failed > 0 }">{{ row.failed }}</dd></div>
+            </dl>
+            <div class="capture-summary-status">
+              <ElTag :type="statusTypes[row.status] || 'info'">{{ statuses[row.status] || row.status }}</ElTag>
+              <ElButton v-if="row.failed > 0 && failures.length" link type="primary" @click="showFailures">
+                查看失败明细
+              </ElButton>
+            </div>
+          </li>
+        </ul>
+        <p class="capture-summary-note">{{ evidence.length ? '真实回答已保存，指标待核验。' : '本批次暂无成功回答。' }}</p>
+      </section>
       <ChannelComparisonWorkspace v-if="isApiReport" :key="brand + ':' + detail.id" :brand-id="brand"
         :api-report="detail" :api-evidence="evidence" :web-batches="webBatches" :config="config" />
       <div v-else class="table-wrap"><table>
@@ -293,7 +317,7 @@ onMounted(()=>run(async()=>{
           <td>{{ row.score===null ? '无样本' : row.score+' · '+row.grade }}</td>
         </tr></tbody>
       </table></div>
-      <h2 v-if="failures.length">失败明细</h2>
+      <h2 v-if="failures.length" ref="failureHeading" class="failure-heading" tabindex="-1">失败明细</h2>
       <ul v-if="failures.length">
         <li v-for="row in failures" :key="row.taskId">
           {{ row.platform }} / {{ row.sourceLayer }} · 任务 {{ row.taskId }} · {{ failureLabels[row.failureCode] || row.failureCode }}
@@ -342,4 +366,37 @@ td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
 .channel-status-list strong { color: #324666; font-weight: 500; }
 .channel-status-list span { color: #536782; font-size: 12px; }
 .channel-status-list .channel-ready { color: #206243; }
+.report-heading, .capture-summary-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.report-heading h2 { margin: 0; }
+.capture-summary { margin-bottom: 16px; border: 1px solid #e0e7f1; border-radius: 10px; background: #fff; }
+.capture-summary h3 { margin: 0; padding: 13px 16px; border-bottom: 1px solid #edf1f7; font-size: 15px; }
+.capture-summary-list { margin: 0; padding: 0; list-style: none; }
+.capture-summary-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 2fr minmax(104px, 1fr);
+  align-items: center;
+  gap: 12px 16px;
+  padding: 13px 16px;
+}
+.capture-summary-row + .capture-summary-row { border-top: 1px solid #edf1f7; }
+.capture-summary-platform { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.capture-summary-platform span, .capture-counts dt { color: #536782; font-size: 12px; }
+.capture-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.capture-counts dd { margin: 2px 0 0; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.capture-success { color: #226343; }
+.capture-failure { color: #9b293e; }
+.capture-summary-status :deep(.el-button) { margin: 0; }
+.capture-summary-note {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid #edf1f7;
+  border-radius: 0 0 10px 10px;
+  background: #f9fbfe;
+  color: #536782;
+  font-size: 13px;
+}
+.failure-heading { scroll-margin-top: 16px; }
+@media (max-width: 700px) {
+  .capture-summary-row { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
