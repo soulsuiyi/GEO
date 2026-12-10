@@ -1,4 +1,5 @@
 <script setup>
+import { formatBeijingTime } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
@@ -253,14 +254,14 @@ onMounted(() => run(async () => {
         <ElButton native-type="submit" :disabled="busy">绑定会话</ElButton>
       </form>
       <table>
-        <thead><tr><th>渠道</th><th>设备</th><th>登录状态</th><th>最近确认时间</th><th>失败代码</th><th>操作</th></tr></thead>
+        <thead><tr><th>渠道</th><th>设备</th><th>登录状态</th><th>最近确认（北京时间）</th><th>失败代码</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="s in detail.sessions" :key="s.id">
             <td>{{ channelName(s.channelId) }}</td><td>{{ deviceName(s.deviceId) }}</td>
             <td><ElTag>{{ loginLabels[s.loginStatus] ?? s.loginStatus }}</ElTag>
-              <small v-if="s.probeRequestedAt"> · {{ s.probeRequestedAt.replace('T', ' ') }} UTC 已申请验证</small>
+              <small v-if="s.probeRequestedAt"> · {{ formatBeijingTime(s.probeRequestedAt) }}（北京时间） 已申请验证</small>
             </td>
-            <td>{{ s.verifiedAt?.replace('T', ' ') || '—' }}</td><td>{{ captureDiagnosticLabel(s.lastFailureCode) || '—' }}</td>
+            <td>{{ formatBeijingTime(s.verifiedAt) }}</td><td>{{ captureDiagnosticLabel(s.lastFailureCode) || '—' }}</td>
             <td><ElButton link type="primary" :disabled="busy" @click="requestProbe(s)">设备验证</ElButton>
               <ElButton link :disabled="busy" @click="sessionAction(s, 'manual-confirmation')">人工确认登录</ElButton>
               <ElButton link :disabled="busy" @click="sessionAction(s, 'reauthorization')">标记需重新授权</ElButton>
@@ -284,12 +285,12 @@ onMounted(() => run(async () => {
       <p v-else>暂无品牌授权</p>
       <h3>最近采集记录</h3>
       <table v-if="detail.attempts.length">
-        <thead><tr><th>批次 / 任务</th><th>品牌</th><th>渠道</th><th>设备</th><th>状态</th><th>失败代码</th><th>开始时间</th></tr></thead>
+        <thead><tr><th>批次 / 任务</th><th>品牌</th><th>渠道</th><th>设备</th><th>状态</th><th>失败代码</th><th>开始时间（北京时间）</th></tr></thead>
         <tbody><tr v-for="a in detail.attempts" :key="a.id">
           <td>{{ a.batchId }} / {{ a.taskId }}</td><td>{{ a.brandName }}</td><td>{{ channelLabel(a.channelCode) }}</td>
           <td>{{ a.deviceCode }}</td><td>{{ a.status }}</td>
           <td>{{ a.errorCode || '—' }}<small v-if="a.diagnosticCode"> · {{ captureDiagnosticLabel(a.diagnosticCode) }}</small></td>
-          <td>{{ a.startedAt?.replace('T', ' ') }}</td>
+          <td>{{ formatBeijingTime(a.startedAt) }}</td>
         </tr></tbody>
       </table>
       <p v-else>暂无采集记录</p>

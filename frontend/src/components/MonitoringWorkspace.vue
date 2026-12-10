@@ -1,4 +1,5 @@
 <script setup>
+import { formatBeijingTime } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
@@ -241,9 +242,9 @@ onMounted(()=>run(async()=>{
     <template v-if="!isDiagnosis">
       <h2>监控计划</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>名称</th><th>间隔</th><th>下次运行（UTC）</th><th>状态</th><th v-if="writer">操作</th></tr></thead>
+        <thead><tr><th>名称</th><th>间隔</th><th>下次运行（北京时间）</th><th>状态</th><th v-if="writer">操作</th></tr></thead>
         <tbody>
-          <tr v-for="plan in plans" :key="plan.id"><td>{{ plan.name }}</td><td>{{ plan.intervalDays }} 天</td><td>{{ plan.nextRunAt }}</td><td>{{ plan.status==='ACTIVE'?'启用':'暂停' }}</td>
+          <tr v-for="plan in plans" :key="plan.id"><td>{{ plan.name }}</td><td>{{ plan.intervalDays }} 天</td><td>{{ formatBeijingTime(plan.nextRunAt) }}</td><td>{{ plan.status==='ACTIVE'?'启用':'暂停' }}</td>
             <td v-if="writer"><ElButton text :disabled="busy" @click="toggle(plan)">{{ plan.status==='ACTIVE'?'暂停':'启用' }}</ElButton>
               <ElButton v-if="plan.status==='ACTIVE'" text :disabled="busy" @click="runPlan(plan)">立即运行</ElButton></td></tr>
           <tr v-if="!plans.length"><td colspan="5" class="empty">暂无监控计划</td></tr>
@@ -261,9 +262,9 @@ onMounted(()=>run(async()=>{
     </template>
     <h2>{{ isDiagnosis ? '诊断历史' : '监测报告' }}</h2>
     <div class="table-wrap"><table>
-      <thead><tr><th>编号</th><th>采集批次</th><th>生成时间（UTC）</th><th>操作</th></tr></thead>
+      <thead><tr><th>编号</th><th>采集批次</th><th>生成时间（北京时间）</th><th>操作</th></tr></thead>
       <tbody><tr v-for="row in reports" :key="row.id">
-        <td>{{ row.id }}</td><td>{{ row.batchId }}</td><td>{{ row.createdAt }}</td>
+        <td>{{ row.id }}</td><td>{{ row.batchId }}</td><td>{{ formatBeijingTime(row.createdAt) }}</td>
         <td><ElButton text :disabled="busy" @click="run(()=>open(row.id))">查看报告</ElButton></td>
       </tr><tr v-if="!reports.length"><td colspan="4" class="empty">暂无报告</td></tr></tbody>
     </table></div>

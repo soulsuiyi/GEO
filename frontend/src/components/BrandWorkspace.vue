@@ -1,4 +1,5 @@
 <script setup>
+import { beijingInputToUtc, toBeijingInput } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
@@ -71,13 +72,14 @@ function editFact(row, mode) {
   reviewing.value=null
   history.value=null
   editor.value={mode, row, data:{factContent:row?.factContent || '', evidenceUrl:row?.evidenceUrl || '',
-    effectiveAt:row?.effectiveAt?.slice(0,16) || '',expiresAt:row?.expiresAt?.slice(0,16) || ''}}
+    effectiveAt:toBeijingInput(row?.effectiveAt),expiresAt:toBeijingInput(row?.expiresAt)}}
 }
 
 function saveFact() {
   run(async() => {
     const {mode,row,data:raw}=editor.value
-    const data={...raw,effectiveAt:raw.effectiveAt || null,expiresAt:raw.expiresAt || null}
+    const data={...raw,effectiveAt:beijingInputToUtc(raw.effectiveAt)?.slice(0, -1) ?? null,
+      expiresAt:beijingInputToUtc(raw.expiresAt)?.slice(0, -1) ?? null}
     if (mode==='new') await request.post(base.value,data,props.config)
     if (mode==='revise') await request.post(base.value+'/'+row.id+'/revisions',data,props.config)
     if (mode==='submit') await request.post(base.value+'/'+row.id+'/revisions/'+row.revisionId+'/submit',data,props.config)
@@ -240,8 +242,8 @@ watch(() => props.kind, () => {
     <form v-if="isKnowledge && editor" class="editor" @submit.prevent="saveFact">
       <label>事实内容<textarea v-model="editor.data.factContent" maxlength="12000" required></textarea></label>
       <label>证据链接<input v-model="editor.data.evidenceUrl" type="url"></label>
-      <label>生效时间（UTC）<input v-model="editor.data.effectiveAt" type="datetime-local"></label>
-      <label>失效时间（UTC）<input v-model="editor.data.expiresAt" type="datetime-local"></label>
+      <label>生效时间（北京时间）<input v-model="editor.data.effectiveAt" type="datetime-local"></label>
+      <label>失效时间（北京时间）<input v-model="editor.data.expiresAt" type="datetime-local"></label>
       <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">{{ editor.mode==='submit' ? '送审' : '保存草稿' }}</ElButton><ElButton @click="editor=null">取消</ElButton></div>
     </form>
     <form v-if="reviewing" class="editor" @submit.prevent="saveReview">

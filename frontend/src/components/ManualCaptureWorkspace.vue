@@ -1,4 +1,5 @@
 <script setup>
+import { beijingInputToUtc, formatBeijingTime, toBeijingInput } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
@@ -60,9 +61,7 @@ function refresh(number = page.value) {
 function toggleForm() {
   showForm.value = !showForm.value
   if (showForm.value && !form.capturedAt) {
-    const now = new Date()
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset())
-    form.capturedAt = now.toISOString().slice(0, 16)
+    form.capturedAt = toBeijingInput(new Date())
   }
 }
 
@@ -98,7 +97,7 @@ function submit() {
   run(async () => {
     await request.post(path, {
       questionId: form.questionId, channelId: form.channelId,
-      capturedAt: new Date(form.capturedAt).toISOString(), answer: form.answer,
+      capturedAt: beijingInputToUtc(form.capturedAt), answer: form.answer,
       citations: [...new Set(urls)].map(url => ({ url })),
       screenshotPng: await pngBase64(screenshot.value),
     }, props.config)
@@ -179,7 +178,7 @@ onBeforeUnmount(() => {
             :label="channel.platformName + ' ' + channelLabel(channel.channelCode)" />
         </WorkspaceSelect>
       </label>
-      <label>实际采样时间（本机时区） <input v-model="form.capturedAt" type="datetime-local" required></label>
+      <label>实际采样时间（北京时间） <input v-model="form.capturedAt" type="datetime-local" required></label>
       <label>回答原文 <textarea v-model="form.answer" rows="5" maxlength="200000" required></textarea></label>
       <label>引用链接（每行一个） <textarea v-model="form.sources" rows="2"></textarea></label>
       <label>PNG 截图（最多 1 MiB） <input type="file" accept="image/png" @change="selectFile"></label>
@@ -187,10 +186,10 @@ onBeforeUnmount(() => {
     </form>
     <div class="manual-table" v-if="rows.length">
       <table>
-        <thead><tr><th>采样单</th><th>平台 / 渠道</th><th>问题</th><th>采样时间（UTC）</th><th>审核结果</th><th>操作</th></tr></thead>
+        <thead><tr><th>采样单</th><th>平台 / 渠道</th><th>问题</th><th>采样时间（北京时间）</th><th>审核结果</th><th>操作</th></tr></thead>
         <tbody><tr v-for="row in rows" :key="row.id">
           <td>{{ row.id }}</td><td>{{ row.platform }} / {{ channelLabel(row.channelCode) }}</td>
-          <td>{{ row.question }}</td><td>{{ row.capturedAt.replace('T', ' ') }}</td>
+          <td>{{ row.question }}</td><td>{{ formatBeijingTime(row.capturedAt) }}</td>
           <td>{{ states[row.status] }} <span v-if="row.reviewNote">· {{ row.reviewNote }}</span>
             <small v-if="row.batchId"> · 批次 {{ row.batchId }}</small>
           </td>

@@ -1,4 +1,5 @@
 <script setup>
+import { formatBeijingTime } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
@@ -164,7 +165,7 @@ onBeforeUnmount(() => {
     <ul v-if="batches.length">
       <li v-for="batch in batches" :key="batch.id">
         <ElButton link type="primary" :disabled="busy" @click="run(() => loadBatch(batch.id))">批次 {{ batch.id }}</ElButton>
-        {{ batch.createdAt.replace('T', ' ') }} · {{ batch.total }} 条，成功 {{ batch.succeeded }}，失败 {{ batch.failed }}
+        {{ formatBeijingTime(batch.createdAt) }}（北京时间） · {{ batch.total }} 条，成功 {{ batch.succeeded }}，失败 {{ batch.failed }}
       </li>
     </ul>
     <p v-else>暂无真实端采集批次。</p>

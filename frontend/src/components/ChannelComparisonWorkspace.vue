@@ -1,4 +1,5 @@
 <script setup>
+import { formatBeijingTime } from '../beijingTime.js'
 import WorkspaceSelect from './WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
@@ -83,7 +84,7 @@ onBeforeUnmount(() => { mounted = false; closeEvidence() })
         <WorkspaceSelect v-model="webBatch" :disabled="busy" @change="comparison = null; closeEvidence()" aria-label="网页批次">
           <ElOption value="" label="请选择" />
           <ElOption v-if="apiReport.webBatchId && !webBatches.some(b => b.id === apiReport.webBatchId)" :value="apiReport.webBatchId" :label="`关联批次 ${apiReport.webBatchId}`" />
-          <ElOption v-for="batch in webBatches" :key="batch.id" :value="batch.id" :label="`批次 ${batch.id} · ${batch.createdAt}`" />
+          <ElOption v-for="batch in webBatches" :key="batch.id" :value="batch.id" :label="`批次 ${batch.id} · ${formatBeijingTime(batch.createdAt)}（北京时间）`" />
         </WorkspaceSelect>
       </label>
       <ElButton :disabled="busy || !webBatch" @click="load">查看对照</ElButton>
