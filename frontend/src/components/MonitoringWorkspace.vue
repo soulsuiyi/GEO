@@ -29,7 +29,9 @@ const sameQuestionsBatch=ref('')
 const platformIds=ref([])
 const questionLimit=ref(1)
 const failures=ref([])
+const failurePanel = ref(null)
 const failureHeading = ref(null)
+const failureView = ref(0)
 const evidence=ref([])
 const gaps=ref([])
 const gapForm=ref(null)
@@ -101,10 +103,13 @@ async function open(id){
   evidence.value=data[1].data
   gaps.value=data[2].data
   failures.value=data[3].data
+  failureView.value++
   gapForm.value=null
 }
 
 function showFailures() {
+  if (!failurePanel.value) return
+  failurePanel.value.open = true
   failureHeading.value?.focus({ preventScroll: true })
   failureHeading.value?.scrollIntoView({ block: 'start' })
 }
@@ -324,22 +329,21 @@ onMounted(()=>run(async()=>{
           <td>{{ row.score===null ? '无样本' : row.score+' · '+row.grade }}</td>
         </tr></tbody>
       </table></div>
-      <section v-if="failures.length" aria-label="失败明细">
-        <h2 ref="failureHeading" class="failure-heading" tabindex="-1">失败明细</h2>
+      <details v-if="failures.length" :key="failureView" ref="failurePanel" class="failure-panel">
+        <summary ref="failureHeading" class="failure-heading">失败明细（{{ failures.length }} 条）</summary>
         <ul class="failure-list">
           <li v-for="row in failures" :key="row.taskId" class="failure-card">
+            <strong class="failure-question">{{ row.question || '未记录题目快照' }}</strong>
             <header class="failure-meta">
-              <strong>{{ row.platform }} / {{ row.sourceLayer }}</strong>
+              <span>{{ row.platform }} / {{ row.sourceLayer }}</span>
               <span>任务 {{ row.taskId }}</span>
+              <ElTag type="warning" size="small">{{ failureReason(row.failureCode) }}</ElTag>
+              <span>重试 {{ row.retryCount == null ? '未记录' : row.retryCount + ' 次' }}</span>
             </header>
-            <dl class="failure-fields">
-              <div><dt>失败题目</dt><dd>{{ row.question || '未记录题目快照' }}</dd></div>
-              <div><dt>失败原因</dt><dd>{{ failureReason(row.failureCode) }}</dd></div>
-              <div><dt>重试次数</dt><dd>{{ row.retryCount == null ? '未记录' : row.retryCount + ' 次' }}</dd></div>
-            </dl>
-            <div v-if="row.attempts?.length" class="table-wrap failure-attempts">
+            <details v-if="row.attempts?.length" class="failure-requests">
+              <summary>请求记录（{{ row.attempts.length }} 次）</summary>
+              <div class="table-wrap failure-attempts">
               <table>
-                <caption>请求记录</caption>
                 <thead><tr><th>请求</th><th>结果</th><th>耗时</th></tr></thead>
                 <tbody>
                   <tr v-for="attempt in row.attempts" :key="attempt.attemptNo">
@@ -349,11 +353,12 @@ onMounted(()=>run(async()=>{
                   </tr>
                 </tbody>
               </table>
-            </div>
+              </div>
+            </details>
             <p v-else class="failure-no-attempts">暂无请求记录</p>
           </li>
         </ul>
-      </section>
+      </details>
       <h2>回答与引用证据</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>平台 / 来源</th><th>问题与回答</th><th>引用片段</th><th v-if="gapWriter">操作</th></tr></thead>
@@ -423,17 +428,17 @@ td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
   color: #536782;
   font-size: 13px;
 }
-.failure-heading { scroll-margin-top: 16px; }
-.failure-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.failure-card { min-width: 0; padding: 14px 16px; border: 1px solid #e0e7f1; border-radius: 10px; background: #fff; }
-.failure-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
-.failure-meta span, .failure-fields dt, .failure-no-attempts { color: #536782; font-size: 13px; }
-.failure-fields { display: grid; gap: 6px; margin: 10px 0; }
-.failure-fields > div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; }
-.failure-fields dd { margin: 0; overflow-wrap: anywhere; }
-.failure-attempts { margin-bottom: 0; }
-.failure-attempts caption { padding: 8px 12px; color: #324666; text-align: left; font-size: 13px; }
-.failure-no-attempts { margin-bottom: 0; }
+.failure-panel { margin: 16px 0; border: 1px solid #e0e7f1; border-radius: 10px; background: #fff; }
+.failure-heading { padding: 10px 14px; scroll-margin-top: 16px; cursor: pointer; font-weight: 600; }
+.failure-list { margin: 0; padding: 0; list-style: none; }
+.failure-card { min-width: 0; padding: 10px 14px; border-top: 1px solid #e0e7f1; }
+.failure-question { overflow-wrap: anywhere; }
+.failure-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.failure-meta > span:not(.el-tag), .failure-no-attempts { color: #536782; font-size: 13px; }
+.failure-requests { margin-top: 4px; }
+.failure-requests > summary { width: fit-content; color: #2850a4; cursor: pointer; font-size: 13px; }
+.failure-attempts { margin: 6px 0 0; }
+.failure-no-attempts { margin: 4px 0 0; }
 @media (max-width: 700px) {
   .capture-summary-row { grid-template-columns: minmax(0, 1fr); }
 }
