@@ -56,7 +56,7 @@ public class MonitoringController {
     @GetMapping("/reports/{id}/failures")
     public List<MonitoringFailureResponse> failures(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
                                                     @PathVariable long id) {
-        return monitoring.failures(auth.current(jwt), brandId, id).stream().map(MonitoringFailureResponse::from).toList();
+        return MonitoringFailureResponse.from(monitoring.failures(auth.current(jwt), brandId, id));
     }
 
     @GetMapping("/reports")

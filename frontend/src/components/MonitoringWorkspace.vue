@@ -107,6 +107,10 @@ function showFailures() {
   failureHeading.value?.focus({ preventScroll: true })
   failureHeading.value?.scrollIntoView({ block: 'start' })
 }
+
+const failureReason = code => failureLabels[code] || code || '未记录原因'
+const requestDuration = milliseconds => milliseconds == null ? '未记录耗时'
+  : milliseconds < 1000 ? milliseconds + ' 毫秒' : (milliseconds / 1000).toFixed(3) + ' 秒'
 function selectBrand(value){
   run(async()=>{
     brand.value=value
@@ -317,12 +321,36 @@ onMounted(()=>run(async()=>{
           <td>{{ row.score===null ? '无样本' : row.score+' · '+row.grade }}</td>
         </tr></tbody>
       </table></div>
-      <h2 v-if="failures.length" ref="failureHeading" class="failure-heading" tabindex="-1">失败明细</h2>
-      <ul v-if="failures.length">
-        <li v-for="row in failures" :key="row.taskId">
-          {{ row.platform }} / {{ row.sourceLayer }} · 任务 {{ row.taskId }} · {{ failureLabels[row.failureCode] || row.failureCode }}
-        </li>
-      </ul>
+      <section v-if="failures.length" aria-label="失败明细">
+        <h2 ref="failureHeading" class="failure-heading" tabindex="-1">失败明细</h2>
+        <ul class="failure-list">
+          <li v-for="row in failures" :key="row.taskId" class="failure-card">
+            <header class="failure-meta">
+              <strong>{{ row.platform }} / {{ row.sourceLayer }}</strong>
+              <span>任务 {{ row.taskId }}</span>
+            </header>
+            <dl class="failure-fields">
+              <div><dt>失败题目</dt><dd>{{ row.question || '未记录题目快照' }}</dd></div>
+              <div><dt>失败原因</dt><dd>{{ failureReason(row.failureCode) }}</dd></div>
+              <div><dt>重试次数</dt><dd>{{ row.retryCount == null ? '未记录' : row.retryCount + ' 次' }}</dd></div>
+            </dl>
+            <div v-if="row.attempts?.length" class="table-wrap failure-attempts">
+              <table>
+                <caption>请求记录</caption>
+                <thead><tr><th>请求</th><th>结果</th><th>耗时</th></tr></thead>
+                <tbody>
+                  <tr v-for="attempt in row.attempts" :key="attempt.attemptNo">
+                    <td>{{ attempt.attemptNo === 1 ? '首次请求' : '第 ' + (attempt.attemptNo - 1) + ' 次重试' }}</td>
+                    <td>{{ failureReason(attempt.failureCode) }}</td>
+                    <td>{{ requestDuration(attempt.durationMs) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="failure-no-attempts">暂无请求记录</p>
+          </li>
+        </ul>
+      </section>
       <h2>回答与引用证据</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>平台 / 来源</th><th>问题与回答</th><th>引用片段</th><th v-if="gapWriter">操作</th></tr></thead>
@@ -396,6 +424,16 @@ td p { margin:6px 0 0; color:#526686; overflow-wrap:anywhere; }
   font-size: 13px;
 }
 .failure-heading { scroll-margin-top: 16px; }
+.failure-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.failure-card { min-width: 0; padding: 14px 16px; border: 1px solid #e0e7f1; border-radius: 10px; background: #fff; }
+.failure-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.failure-meta span, .failure-fields dt, .failure-no-attempts { color: #536782; font-size: 13px; }
+.failure-fields { display: grid; gap: 6px; margin: 10px 0; }
+.failure-fields > div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; }
+.failure-fields dd { margin: 0; overflow-wrap: anywhere; }
+.failure-attempts { margin-bottom: 0; }
+.failure-attempts caption { padding: 8px 12px; color: #324666; text-align: left; font-size: 13px; }
+.failure-no-attempts { margin-bottom: 0; }
 @media (max-width: 700px) {
   .capture-summary-row { grid-template-columns: minmax(0, 1fr); }
 }

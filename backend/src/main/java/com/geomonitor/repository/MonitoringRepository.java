@@ -341,11 +341,14 @@ public class MonitoringRepository {
     /** 直接从失败任务读取，覆盖全平台采集失败且没有结果行的情况。 */
     public List<MonitoringFailureRow> failures(long enterprise, long brand, long batch) {
         return db.sql("""
-                SELECT t.id AS task_id, p.name AS platform, c.source_layer, t.outcome_code AS failure_code
+                SELECT t.id AS task_id, p.name AS platform, c.source_layer, t.outcome_code AS failure_code,
+                       NULLIF(t.query_params->>'$.question','null') AS question,
+                       a.attempt_no, a.error_code AS attempt_failure_code, a.duration_ms
                 FROM monitor_task t JOIN platform_channel c ON c.id=t.channel_id
                 JOIN platform p ON p.id=c.platform_id
+                LEFT JOIN monitor_attempt a ON a.task_id=t.id
                 WHERE t.enterprise_id=? AND t.brand_id=? AND t.batch_id=? AND t.status IN ('FAILED','CANCELLED')
-                ORDER BY t.id
+                ORDER BY t.id, a.attempt_no
                 """).params(enterprise, brand, batch).query(MonitoringFailureRow.class).list();
     }
 
