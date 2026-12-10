@@ -167,9 +167,11 @@ onMounted(() => run(async () => {
             <td>{{ channel.displayOrder }}</td>
             <td><ElTag :type="channel.enabled ? 'success' : 'info'">{{ channel.enabled ? '启用' : '停用' }}</ElTag></td>
             <td>
-              <ElButton link :disabled="busy" @click="editChannel(channel)">编辑</ElButton>
-              <ElButton v-if="channel.sourceLayer === 'API' && channel.adapterCode" link type="primary" :disabled="busy"
-                @click="editKey(channel)">API Key</ElButton>
+              <div class="channel-actions">
+                <ElButton size="small" :disabled="busy" @click="editChannel(channel)">编辑</ElButton>
+                <ElButton v-if="channel.sourceLayer === 'API' && channel.adapterCode" size="small" type="primary" plain
+                  :disabled="busy" @click="editKey(channel)">API Key</ElButton>
+              </div>
             </td>
           </tr>
           <tr v-if="!active.channels.length"><td class="empty" colspan="6">暂无配置的渠道</td></tr>
@@ -217,3 +219,8 @@ onMounted(() => run(async () => {
     </form>
   </section>
 </template>
+
+<style scoped>
+.channel-actions { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.channel-actions :deep(.el-button) { min-width: 74px; height: 32px; margin: 0; border-radius: 8px; }
+</style>
