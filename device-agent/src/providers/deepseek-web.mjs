@@ -150,6 +150,9 @@ export function deepSeekWeb(env, browser = chromium) {
           for (const link of links) {
             if (!URL.canParse(link.href)) continue
             const url = new URL(link.href)
+            // 浏览器允许片段中继续出现 #，回写接口使用 URI 校验，需要转义片段内的分隔符。
+            const fragment = url.hash.slice(1)
+            if (fragment.includes('#')) url.hash = fragment.replaceAll('#', '%23')
             if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password
               && url.href.length <= 2048 && link.getClientRects().length > 0 && !unique.has(url.href)) {
               unique.set(url.href, { url: url.href, snippet: link.innerText.trim().slice(0, 2000) })
