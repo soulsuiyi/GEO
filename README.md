@@ -107,39 +107,47 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 
 本地单进程可使用启动时生成的 JWT 签名密钥。如需多个应用实例共用登录，请设置相同且保密的 `GEO_JWT_SECRET`，其值应为至少 32 个随机字节的 Base64 字符串。对外环境使用 HTTPS，并由受信任的入口传递协议。
 
-### 网页采集设备与登录验证
+### DeepSeek 网页采集本地启动
 
-1. 企业管理员在「采集账号 → 设备管理」登记电脑并签发设备凭据，记下设备 ID。凭据只在签发时显示。再为目标平台账号绑定网页会话，记录会话标识。
-2. 在采集机的 `device-agent` 目录执行 `npm ci`，指定本机独立浏览器配置根目录，再启动专用 Chrome 窗口。把命令末尾的 `session-ref` 换成绑定的会话标识。
+1. 确认本机已安装 Chrome，且 GEO 前后端已启动。企业管理员在「采集账号 → 设备管理」登记电脑并签发设备凭据，记下设备 ID。在 DeepSeek 采集账号详情绑定「网页端」、该设备和会话标识，并在「品牌授权」中添加需要采集的品牌。已有设备和绑定时直接复用。
+2. 在仓库根目录打开 PowerShell。首次运行需安装采集进程依赖。将配置目录和会话标识替换为本机实际值。已有登录态时，沿用原来的绝对路径和会话标识。
 
    ```powershell
+   Set-Location .\device-agent
+   npm.cmd ci
+   $env:GEO_AGENT_CHANNEL = 'WEB'
    $env:GEO_WEB_PROFILE_ROOT = 'D:/GeoAgent/profiles'
-   npm.cmd run login -- session-ref
+   $deepSeekSessionRef = 'report-web-live'
+   npm.cmd run login -- $deepSeekSessionRef
    ```
 
-3. 在打开的窗口人工完成 DeepSeek 登录，记录只有登录后才会出现的账号控件选择器，然后关闭窗口。在同一终端配置并启动验证进程。
+   在专用 Chrome 窗口完成 DeepSeek 登录。看到聊天输入框后关闭这个窗口，让采集进程可以打开同一份配置。已确认登录仍有效时，可以跳过 `npm.cmd run login`。如果要续用本次联调的会话，配置根目录填仓库下 `backend/target/geo-web-profiles` 的绝对路径，会话标识沿用 `report-web-live`。日常使用可另选持久目录，并在新目录重新登录一次。
+
+3. 在同一 PowerShell 窗口配置后端、设备和定位项，把示例设备 ID `9` 换成实际 ID。设备凭据通过遮罩输入。远程后端使用 HTTPS。
 
    ```powershell
    $env:GEO_AGENT_SERVER = 'http://127.0.0.1:8080'
-   $env:GEO_AGENT_DEVICE_ID = '1'
+   $env:GEO_AGENT_DEVICE_ID = '9'
    $env:GEO_AGENT_TOKEN = Read-Host '设备凭据' -MaskInput
-   $env:GEO_WEB_SIGNED_IN_SELECTOR = Read-Host '已登录账号控件的选择器'
+   $env:GEO_WEB_SIGNED_IN_SELECTOR = 'a._546d736:visible'
+   $env:GEO_WEB_COMPOSER_SELECTOR = 'textarea'
+   $env:GEO_WEB_SEND_SELECTOR = '._52c986b:not(.ds-button--disabled)'
+   $env:GEO_WEB_ANSWER_SELECTOR = 'div._4f9bf79:has(> .ds-message)'
+   $env:GEO_WEB_ANSWER_READY_SELECTOR = '[aria-label="朗读"]'
+   $env:GEO_WEB_ANSWER_TEXT_SELECTOR = '.ds-assistant-message-main-content'
    npm.cmd start
    ```
 
-4. 在账号详情点击「设备验证」，再刷新会话状态。目标页面无法确认登录状态时，会话显示最近验证失败代码。可用 `npm.cmd start -- --once` 执行一次轮询。远程后端使用 HTTPS。
+   这组定位项在 2026-12-11 的真实网页批次 86 验证通过，适用于当时的简体中文 Chrome 页面。采集进程点击可用的发送按钮，等待本轮回答的「朗读」控件出现，再读取正文、可见引用和截图。DeepSeek 页面结构或语言变更时需要重新核对定位项。
 
-进程可以处理 DeepSeek 网页登录验证。准备进行真实问答联调时，再配置以下定位项。没有问答定位项时，进程只领取登录验证。
+4. 回到采集账号详情，点击对应会话的「设备验证」，刷新确认状态为「设备已验证」。再从「AI 可见度诊断 → 真实端采集与渠道结果」选择已授权品牌、DeepSeek 网页端和一道已确认问题，创建批次并查看回答与证据。持续采集让 `npm.cmd start` 保持运行。只执行一次轮询时，可在发出验证请求或创建批次后执行 `npm.cmd start -- --once`。
 
-| 环境变量 | 含义 |
-| --- | --- |
-| `GEO_WEB_COMPOSER_SELECTOR` | 当前页面的提问输入控件 |
-| `GEO_WEB_ANSWER_SELECTOR` | 每条助手回答的容器，按页面出现顺序匹配 |
-| `GEO_WEB_ANSWER_READY_SELECTOR` | 回答容器内仅在生成结束后可见的控件 |
-| `GEO_WEB_ANSWER_TEXT_SELECTOR` | 可选，容器内的回答正文，用于排除操作按钮 |
-| `GEO_WEB_SEND_SELECTOR` | 可选，发送按钮。未设置时在输入框按 Enter |
+#### 登录失效后恢复
 
-企业管理员可从「AI 可见度诊断 → 真实端采集与渠道结果」选择问题和已就绪的网页、Android、iOS 或 Windows 渠道创建批次。刷新即可查看状态、回答和可用证据。本地功能验证使用模拟网页和设备，真实账号、控件定位和 API 与网页同日对照安排在联调阶段。
+1. 当会话显示「待重新授权」或采集返回 `LOGIN_REQUIRED` 时，在采集终端按 `Ctrl+C` 停止进程。
+2. 在 `device-agent` 目录用**原配置根目录和原会话标识**再次执行 `npm.cmd run login -- $deepSeekSessionRef`。完成网页登录后关闭专用 Chrome 窗口。
+3. 执行 `npm.cmd start`，在 GEO 点「设备验证」并等到「设备已验证」。采集进程可重新领取符合条件的暂停任务。若原任务已失败或取消，选原题创建新的网页采集批次。会话仍绑在同一设备时，可沿用原设备凭据和品牌授权。
+4. 如果网页能手动打开聊天，但设备报 `CONTROL_NOT_FOUND`，核对第 3 步的控件定位。如果启动浏览器立即失败，先检查专用 Chrome 是否还占用同一配置目录。
 
 API 模式下可从诊断页选取「网页批次的同题」。生成的报告会保留网页批次关联，也可在 API 历史报告中手动选择网页批次对照。系统按相同平台、北京时间日期、题目 ID 和正文快照配对。未配对任务和失败记录仍可查看，四项指标使用双方均有回答且已核验的数据。
 
