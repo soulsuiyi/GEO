@@ -3,6 +3,28 @@ import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { deepSeekWeb } from '../src/providers/deepseek-web.mjs'
 
+test('DeepSeek 跳转至短信登录页时识别为需要重新登录', async () => {
+  const page = {
+    setDefaultTimeout() {},
+    async goto() {},
+    url: () => 'https://chat.deepseek.com/sign_in',
+    locator() { assert.fail('短信登录页无需等待密码输入框或回答控件') },
+  }
+  const browser = {
+    async launchPersistentContext() {
+      return { pages: () => [page], async close() {} }
+    },
+  }
+  const adapter = deepSeekWeb({
+    GEO_WEB_PROFILE_ROOT: tmpdir(), GEO_WEB_SIGNED_IN_SELECTOR: 'account',
+    GEO_WEB_COMPOSER_SELECTOR: 'composer', GEO_WEB_ANSWER_SELECTOR: 'answer', GEO_WEB_ANSWER_READY_SELECTOR: 'ready',
+  }, browser)
+  const expiresAt = new Date(Date.now() + 30_000).toISOString()
+
+  assert.deepEqual(await adapter.verify('profile', expiresAt), { outcome: 'LOGIN_REQUIRED' })
+  assert.deepEqual(await adapter.collect('profile', 'test question', expiresAt), { failure: 'LOGIN_REQUIRED' })
+})
+
 test('网页设备租约过期后关闭浏览器，禁止继续发送问题', async () => {
   let opened = 0
   let closed = 0

@@ -8,7 +8,7 @@ export function deepSeekWeb(env, browser = chromium) {
   const composerSelector = env.GEO_WEB_COMPOSER_SELECTOR
   const answerSelector = env.GEO_WEB_ANSWER_SELECTOR
   const readySelector = env.GEO_WEB_ANSWER_READY_SELECTOR
-  const loginSelector = env.GEO_WEB_LOGIN_SELECTOR || 'input[type="password"]'
+  const loginSelector = env.GEO_WEB_LOGIN_SELECTOR || 'input[type="password"], input[type="tel"]'
 
   function profile(sessionRef) {
     const root = env.GEO_WEB_PROFILE_ROOT
@@ -35,6 +35,10 @@ export function deepSeekWeb(env, browser = chromium) {
   }
 
   async function loginState(page, limit) {
+    const location = new URL(page.url())
+    if (location.origin !== new URL(home).origin) return 'CHECK_FAILED'
+    // 短信登录页可能没有密码输入框，按站内登录路由识别会话失效。
+    if (location.pathname === '/sign_in' || location.pathname === '/sign_in/') return 'LOGIN_REQUIRED'
     const signedIn = env.GEO_WEB_SIGNED_IN_SELECTOR
     if (!signedIn) return 'CHECK_FAILED'
     const login = page.locator(loginSelector).first()
