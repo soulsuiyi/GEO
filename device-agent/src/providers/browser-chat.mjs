@@ -2,12 +2,13 @@ import { parseLeaseTime } from '../lease-time.mjs'
 import { resolve, isAbsolute } from 'node:path'
 import { chromium } from 'playwright'
 
-export function browserChat(env, { home, platformCode, profileDirectory, isLoginPath }, browser = chromium) {
+export function browserChat(env, { home, platformCode, profileDirectory, isLoginPath, guest = false }, browser = chromium) {
   const origin = new URL(home).origin
   const composerSelector = env.GEO_WEB_COMPOSER_SELECTOR
   const answerSelector = env.GEO_WEB_ANSWER_SELECTOR
   const readySelector = env.GEO_WEB_ANSWER_READY_SELECTOR
   const loginSelector = env.GEO_WEB_LOGIN_SELECTOR || 'input[type="password"], input[type="tel"]'
+  const sessionSelector = guest ? composerSelector : env.GEO_WEB_SIGNED_IN_SELECTOR
 
   function profile(sessionRef) {
     const root = env.GEO_WEB_PROFILE_ROOT
@@ -38,12 +39,11 @@ export function browserChat(env, { home, platformCode, profileDirectory, isLogin
     if (location.origin !== origin) return 'CHECK_FAILED'
     // 短信登录页可能没有密码框，优先识别平台自己的登录路由。
     if (isLoginPath(location.pathname)) return 'LOGIN_REQUIRED'
-    const signedIn = env.GEO_WEB_SIGNED_IN_SELECTOR
-    if (!signedIn) return 'CHECK_FAILED'
+    if (!sessionSelector) return 'CHECK_FAILED'
     const login = page.locator(loginSelector).first()
-    const account = page.locator(signedIn).first()
+    const account = page.locator(sessionSelector).first()
     const visible = { state: 'visible', timeout: limit(12_000) }
-    // 仅用登录账号专有控件确认会话，避免把访客输入框识别为已登录。
+    // 账号模式用专有控件确认登录。支持公开问答的平台可用访客输入框确认设备就绪。
     await Promise.any([account.waitFor(visible), login.waitFor(visible)])
     if (new URL(page.url()).origin !== origin) return 'CHECK_FAILED'
     if (await login.isVisible()) return 'LOGIN_REQUIRED'
@@ -87,7 +87,7 @@ export function browserChat(env, { home, platformCode, profileDirectory, isLogin
   return {
     platformCode,
     channelCode: 'WEB',
-    canCollect: Boolean(env.GEO_WEB_SIGNED_IN_SELECTOR && composerSelector && answerSelector && readySelector),
+    canCollect: Boolean(sessionSelector && composerSelector && answerSelector && readySelector),
 
     async login(sessionRef) {
       const context = await open(sessionRef, false)
@@ -106,7 +106,7 @@ export function browserChat(env, { home, platformCode, profileDirectory, isLogin
 
     verify(sessionRef, expiresAt) {
       const failed = diagnostic => ({ outcome: 'CHECK_FAILED', diagnostic })
-      if (!env.GEO_WEB_SIGNED_IN_SELECTOR) return failed('CONTROL_NOT_FOUND')
+      if (!sessionSelector) return failed('CONTROL_NOT_FOUND')
       return duringLease(sessionRef, expiresAt, failed, async (page, limit) => {
         const outcome = await loginState(page, limit)
         return outcome === 'CHECK_FAILED' ? failed('CONTROL_NOT_FOUND') : { outcome }
