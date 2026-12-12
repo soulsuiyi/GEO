@@ -35,6 +35,7 @@ public class PlatformConfigService {
         var options = new ArrayList<>(clients.stream().map(client -> new CollectionAdapterOption(
                 client.adapterCode(), client.platformCode() + " API", client.platformCode(), "API")).toList());
         options.add(new CollectionAdapterOption("DEEPSEEK_WEB", "DeepSeek 网页采集", "DEEPSEEK", "WEB"));
+        options.add(new CollectionAdapterOption("QWEN_WEB", "通义千问网页采集", "QWEN", "WEB"));
         options.add(new CollectionAdapterOption("DEEPSEEK_APP_ANDROID", "DeepSeek Android 采集", "DEEPSEEK", "APP_ANDROID"));
         options.add(new CollectionAdapterOption("DEEPSEEK_APP_IOS", "DeepSeek iOS 采集", "DEEPSEEK", "APP_IOS"));
         options.add(new CollectionAdapterOption("WINDOWS_UI_AUTOMATION", "Windows UI Automation", null, "DESKTOP_WINDOWS"));

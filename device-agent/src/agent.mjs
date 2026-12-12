@@ -1,12 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { deepSeekWeb } from './providers/deepseek-web.mjs'
+import { qwenWeb } from './providers/qwen-web.mjs'
 import { deepSeekAndroid } from './providers/deepseek-android.mjs'
 import { deepSeekIos } from './providers/deepseek-ios.mjs'
 import { windowsDesktop } from './providers/windows-desktop.mjs'
 
 // 适配器以服务端 expiresAt 为硬截止，并预留回写时间。诊断只返回标准代码。
+const webAdapters = {
+  DEEPSEEK: { code: 'DEEPSEEK_WEB', create: deepSeekWeb },
+  QWEN: { code: 'QWEN_WEB', create: qwenWeb },
+}
 const adapters = {
-  WEB: { code: 'DEEPSEEK_WEB', create: deepSeekWeb },
   APP_ANDROID: { code: 'DEEPSEEK_APP_ANDROID', create: deepSeekAndroid },
   APP_IOS: { code: 'DEEPSEEK_APP_IOS', create: deepSeekIos },
   DESKTOP_WINDOWS: { code: 'WINDOWS_UI_AUTOMATION', create: windowsDesktop },
@@ -14,8 +18,11 @@ const adapters = {
 
 async function main() {
   const channel = process.env.GEO_AGENT_CHANNEL || 'WEB'
-  if (!Object.hasOwn(adapters, channel)) throw new Error('采集进程暂未支持该渠道')
-  const implementation = adapters[channel]
+  const webPlatform = process.env.GEO_AGENT_WEB_PLATFORM || 'DEEPSEEK'
+  const registry = channel === 'WEB' ? webAdapters : adapters
+  const adapterKey = channel === 'WEB' ? webPlatform : channel
+  if (!Object.hasOwn(registry, adapterKey)) throw new Error('采集进程暂未支持该平台或渠道')
+  const implementation = registry[adapterKey]
   const adapter = await implementation.create(process.env)
   if (process.argv[2] === '--login') {
     if (!adapter.login) throw new Error('请直接在目标设备上的客户端中完成登录')
