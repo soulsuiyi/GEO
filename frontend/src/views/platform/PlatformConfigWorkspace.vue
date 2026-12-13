@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElOption, ElTag } from 'element-plus'
-import { request } from '../api/request.js'
-import { channelLabel } from '../collectionChannels.js'
-import WorkspaceSelect from './WorkspaceSelect.vue'
+import { request } from '../../api/request.js'
+import { channelLabel } from '../../collectionChannels.js'
+import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 
 const props = defineProps({ config: Object })
 const base = '/platform/collection'

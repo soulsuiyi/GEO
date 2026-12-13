@@ -1,0 +1,17 @@
+:root {
+  --primary: #2563eb;
+  --ink: #1e293b;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --surface: #fff;
+  --canvas: #f5f7fa;
+  --nav: #0f172a;
+  --radius: 10px;
+  --gap: 16px;
+  --el-color-primary: var(--primary);
+  --el-color-success: #16a34a;
+  --el-color-warning: #d97706;
+  --el-color-danger: #dc2626;
+  --el-border-radius-base: 7px;
+  --el-font-size-base: 14px;
+}

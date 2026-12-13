@@ -1,10 +1,10 @@
 <script setup>
-import { formatBeijingTime } from '../beijingTime.js'
-import WorkspaceSelect from './WorkspaceSelect.vue'
+import { formatBeijingTime } from '../../beijingTime.js'
+import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
-import { request } from '../api/request.js'
-import { captureDiagnosticLabel, channelLabel } from '../collectionChannels.js'
+import { request } from '../../api/request.js'
+import { captureDiagnosticLabel, channelLabel } from '../../collectionChannels.js'
 
 const props = defineProps({ config: { type: Object, required: true } })
 const base = '/collection-accounts'
@@ -179,7 +179,7 @@ onMounted(() => run(async () => {
       <ElButton :disabled="busy" @click="showDevice = false; issuedCredential = null">关闭</ElButton>
     </form>
     <template v-if="showDevice">
-      <table v-if="devices.length">
+      <div class="table-wrap" v-if="devices.length"><table>
         <thead><tr><th>设备</th><th>类型</th><th>采集凭据</th><th>操作</th></tr></thead>
         <tbody><tr v-for="device in devices" :key="device.id">
           <td>{{ device.deviceCode }}</td><td>{{ deviceLabels[device.deviceType] ?? device.deviceType }}</td>
@@ -191,7 +191,7 @@ onMounted(() => run(async () => {
             <ElButton v-if="device.credentialConfigured" link type="danger" :disabled="busy" @click="changeCredential(device, true)">撤销</ElButton>
           </td>
         </tr></tbody>
-      </table>
+      </table></div>
       <div v-if="issuedCredential" class="collection-form" role="status">
         <span>设备 ID {{ issuedCredential.deviceId }}。凭据只显示一次，请保存到对应采集进程。</span>
         <code>{{ issuedCredential.token }}</code>
@@ -221,7 +221,7 @@ onMounted(() => run(async () => {
         <ElOption value="" label="全部" /><ElOption value="ACTIVE" label="启用" /><ElOption value="DISABLED" label="停用" />
       </WorkspaceSelect></label>
     </div>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>平台</th><th>别名</th><th>脱敏标识</th><th>状态</th><th>已确认渠道</th><th>授权品牌</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="row in filtered" :key="row.id">
@@ -234,7 +234,7 @@ onMounted(() => run(async () => {
         </tr>
         <tr v-if="!filtered.length"><td colspan="7">{{ busy ? '正在加载…' : '没有匹配的采集账号' }}</td></tr>
       </tbody>
-    </table>
+    </table></div>
 
     <section v-if="detail" class="collection-detail">
       <header class="workspace-toolbar workspace-toolbar--center"><h2>{{ detail.account.alias }}</h2>
@@ -253,7 +253,7 @@ onMounted(() => run(async () => {
         <label>会话标识 <input v-model.trim="binding.sessionRef" required maxlength="100" pattern="[a-zA-Z0-9_-]+"></label>
         <ElButton native-type="submit" :disabled="busy">绑定会话</ElButton>
       </form>
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr><th>渠道</th><th>设备</th><th>登录状态</th><th>最近确认（北京时间）</th><th>失败代码</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="s in detail.sessions" :key="s.id">
@@ -269,7 +269,7 @@ onMounted(() => run(async () => {
           </tr>
           <tr v-if="!detail.sessions.length"><td colspan="6">暂无登录会话</td></tr>
         </tbody>
-      </table>
+      </table></div>
       <h3>品牌授权</h3>
       <form class="collection-form workspace-toolbar" @submit.prevent="grant">
         <label>添加品牌 <WorkspaceSelect v-model="brandId" required aria-label="添加品牌">
@@ -284,7 +284,7 @@ onMounted(() => run(async () => {
       </ul>
       <p v-else>暂无品牌授权</p>
       <h3>最近采集记录</h3>
-      <table v-if="detail.attempts.length">
+      <div class="table-wrap" v-if="detail.attempts.length"><table>
         <thead><tr><th>批次 / 任务</th><th>品牌</th><th>渠道</th><th>设备</th><th>状态</th><th>失败代码</th><th>开始时间（北京时间）</th></tr></thead>
         <tbody><tr v-for="a in detail.attempts" :key="a.id">
           <td>{{ a.batchId }} / {{ a.taskId }}</td><td>{{ a.brandName }}</td><td>{{ channelLabel(a.channelCode) }}</td>
@@ -292,19 +292,19 @@ onMounted(() => run(async () => {
           <td>{{ a.errorCode || '—' }}<small v-if="a.diagnosticCode"> · {{ captureDiagnosticLabel(a.diagnosticCode) }}</small></td>
           <td>{{ formatBeijingTime(a.startedAt) }}</td>
         </tr></tbody>
-      </table>
+      </table></div>
       <p v-else>暂无采集记录</p>
     </section>
   </section>
 </template>
 
 <style scoped>
-.collection { display: grid; gap: 14px; }
+.collection { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .collection h1, .collection h2 { margin: 0 auto 0 0; }
 .collection-form:not(.workspace-toolbar) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .collection-form { padding: 12px; border: 1px solid #d9e0eb; border-radius: 6px; }
 .collection-form label { display: grid; gap: 5px; margin: 0; }
-.collection-detail { padding: 16px; border: 1px solid #d9e0eb; border-radius: 6px; }
+.collection-detail { min-width: 0; background: white; padding: 16px; border: 1px solid #d9e0eb; border-radius: 6px; }
 .collection-detail table { margin-top: 10px; }
 .collection table { width: 100%; }
 .collection p { margin: 6px 0; }

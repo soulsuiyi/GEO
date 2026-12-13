@@ -1,11 +1,14 @@
 <script setup>
-import { toBeijingInput } from '../beijingTime.js'
-import WorkspaceSelect from './WorkspaceSelect.vue'
+import BrandSelect from '../../components/BrandSelect.vue'
+import FactEditor from '../knowledge/FactEditor.vue'
+import QuestionEditor from '../question/QuestionEditor.vue'
+import { toBeijingInput } from '../../beijingTime.js'
+import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
-import { request } from '../api/request.js'
-import { useListPage } from '../api/listPage.js'
-import ListPagination from './ListPagination.vue'
+import { request } from '../../api/request.js'
+import { useListPage } from '../../api/listPage.js'
+import ListPagination from '../../components/ListPagination.vue'
 
 const props = defineProps({ kind: String, role: String, config: Object })
 const allBrands = ref([])
@@ -198,10 +201,7 @@ watch(() => props.kind, () => {
 <template>
   <div class="page-heading workspace-toolbar workspace-toolbar--center">
     <h1>{{ isKnowledge ? '云知识库' : '问题库' }}</h1>
-    <label class="toolbar-field">品牌<WorkspaceSelect :model-value="brandId" :disabled="busy" @change="selectBrand" aria-label="品牌">
-      <ElOption value="" label="请选择品牌" />
-      <ElOption v-for="brand in allBrands" :key="brand.id" :value="String(brand.id)" :label="brand.name" />
-    </WorkspaceSelect></label>
+    <BrandSelect :brands="allBrands" :model-value="brandId" :disabled="busy" @change="selectBrand" />
   </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!brandId">请先创建或选择品牌。</p>
@@ -238,28 +238,13 @@ watch(() => props.kind, () => {
         {{ candidate.questionText }} <ElButton :disabled="busy" @click="useCandidate(candidate)">录为草稿</ElButton>
       </p>
     </div>
-    <form v-if="isKnowledge && editor" class="editor" @submit.prevent="saveFact">
-      <label>事实内容<textarea v-model="editor.data.factContent" maxlength="12000" required></textarea></label>
-      <label>证据链接<input v-model="editor.data.evidenceUrl" type="url"></label>
-      <label>生效时间（北京时间）<input v-model="editor.data.effectiveAt" type="datetime-local"></label>
-      <label>失效时间（北京时间）<input v-model="editor.data.expiresAt" type="datetime-local"></label>
-      <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">{{ editor.mode==='submit' ? '送审' : '保存草稿' }}</ElButton><ElButton @click="editor=null">取消</ElButton></div>
-    </form>
+    <FactEditor v-if="isKnowledge && editor" v-model="editor" :busy="busy" @save="saveFact" />
     <form v-if="reviewing" class="editor" @submit.prevent="saveReview">
       <label>审核结论<WorkspaceSelect v-model="reviewing.decision" aria-label="审核结论"><ElOption value="APPROVED" label="通过" /><ElOption value="REJECTED" label="驳回" /></WorkspaceSelect></label>
       <label>审核原因<input v-model="reviewing.reason" :required="reviewing.decision==='REJECTED'" maxlength="1000"></label>
       <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">提交审核结果</ElButton><ElButton @click="reviewing=null">取消</ElButton></div>
     </form>
-    <form v-if="!isKnowledge && editor" class="editor" @submit.prevent="saveQuestion">
-      <label>问题<textarea v-model="editor.data.questionText" maxlength="4000" required></textarea></label>
-      <label>标准答案<textarea v-model="editor.data.standardAnswer" maxlength="12000"></textarea></label>
-      <label>分类<WorkspaceSelect v-model="editor.data.category" aria-label="分类"><ElOption v-for="(label,key) in categories" :key="key" :value="key" :label="label" /></WorkspaceSelect></label>
-      <label>视角<WorkspaceSelect v-model="editor.data.userPerspective" aria-label="视角"><ElOption v-for="(label,key) in perspectives" :key="key" :value="key" :label="label" /></WorkspaceSelect></label>
-      <label>意图<WorkspaceSelect v-model="editor.data.intentType" aria-label="意图"><ElOption v-for="(label,key) in intents" :key="key" :value="key" :label="label" /></WorkspaceSelect></label>
-      <label>优先级<WorkspaceSelect v-model="editor.data.priority" aria-label="优先级"><ElOption value="GENERAL" label="一般" /><ElOption value="CORE" label="核心" /></WorkspaceSelect></label>
-      <label>关联生效事实<WorkspaceSelect v-model="editor.data.factIds" multiple aria-label="关联生效事实"><ElOption v-for="fact in facts" :key="fact.id" :value="fact.id" :label="fact.factContent.slice(0,90)" /></WorkspaceSelect></label>
-      <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy">保存草稿</ElButton><ElButton @click="editor=null">取消</ElButton></div>
-    </form>
+    <QuestionEditor v-if="!isKnowledge && editor" v-model="editor" :busy="busy" :categories="categories" :perspectives="perspectives" :intents="intents" :facts="facts" @save="saveQuestion" />
     <div class="table-wrap">
       <table>
         <thead><tr><th>{{ isKnowledge ? '事实' : '问题' }}</th><th>{{ isKnowledge ? '证据' : '分类 / 优先级' }}</th><th>状态</th><th v-if="!isKnowledge || page==='facts'">操作</th></tr></thead>

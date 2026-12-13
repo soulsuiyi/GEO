@@ -15,7 +15,8 @@
     "axios": "^1",
     "element-plus": "^2",
     "pinia": "^3",
-    "vue": "^3"
+    "vue": "^3",
+    "@element-plus/icons-vue": "^2.3.2"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6",

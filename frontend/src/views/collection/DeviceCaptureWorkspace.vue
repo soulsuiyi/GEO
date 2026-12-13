@@ -1,14 +1,14 @@
 <script setup>
-import { formatBeijingTime } from '../beijingTime.js'
-import WorkspaceSelect from './WorkspaceSelect.vue'
+import { formatBeijingTime } from '../../beijingTime.js'
+import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
-import { request } from '../api/request.js'
-import { useListPage } from '../api/listPage.js'
-import ListPagination from './ListPagination.vue'
-import { captureDiagnosticLabel, channelLabel, channelStatusLabel, isChannelReady } from '../collectionChannels.js'
-import PlatformChannelCards from './PlatformChannelCards.vue'
-import CitationEvidenceList from './CitationEvidenceList.vue'
+import { request } from '../../api/request.js'
+import { useListPage } from '../../api/listPage.js'
+import ListPagination from '../../components/ListPagination.vue'
+import { captureDiagnosticLabel, channelLabel, channelStatusLabel, isChannelReady } from '../../collectionChannels.js'
+import PlatformChannelCards from '../../components/PlatformChannelCards.vue'
+import CitationEvidenceList from '../../components/CitationEvidenceList.vue'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
 const emit = defineEmits(['batches-updated'])

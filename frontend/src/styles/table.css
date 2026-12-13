@@ -1,0 +1,12 @@
+.table-wrap { overflow: auto; }
+table { border-collapse: collapse; width: 100%; text-align: left; font-variant-numeric: tabular-nums; }
+th, td { height: 48px; padding: 10px 16px; border-bottom: 1px solid #edf1f7; }
+th { background: #f8fafc; color: #475569; font-size: 13px; white-space: nowrap; }
+td { overflow-wrap: break-word; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: #f8fbff; }
+.empty { color: var(--muted); text-align: center; padding: 32px; }
+@media (max-width: 900px) {
+  th, td { padding-inline: 12px; }
+  td { min-width: 5em; }
+}

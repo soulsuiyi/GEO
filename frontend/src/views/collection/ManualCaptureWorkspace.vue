@@ -1,12 +1,12 @@
 <script setup>
-import { beijingNowInput, formatBeijingTime } from '../beijingTime.js'
-import WorkspaceSelect from './WorkspaceSelect.vue'
+import { beijingNowInput, formatBeijingTime } from '../../beijingTime.js'
+import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
-import { request } from '../api/request.js'
-import { useListPage } from '../api/listPage.js'
-import ListPagination from './ListPagination.vue'
-import { channelLabel } from '../collectionChannels.js'
+import { request } from '../../api/request.js'
+import { useListPage } from '../../api/listPage.js'
+import ListPagination from '../../components/ListPagination.vue'
+import { channelLabel } from '../../collectionChannels.js'
 
 const props = defineProps({ brand: String, channels: Array, submitter: Boolean, reviewer: Boolean, config: Object })
 const emit = defineEmits(['published'])

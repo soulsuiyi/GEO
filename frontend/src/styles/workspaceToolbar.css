@@ -6,7 +6,7 @@
   min-width: 0;
 }
 
-.workspace-toolbar { --toolbar-control-height: 38px; column-gap: 16px; }
+.workspace-toolbar { --toolbar-control-height: 36px; column-gap: 16px; }
 .workspace-toolbar--center { align-items: center; }
 .workspace-toolbar--split { justify-content: space-between; }
 

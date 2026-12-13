@@ -1,6 +1,6 @@
 /* 表格操作与状态标签共用尺寸，保留按钮自己的交互反馈。 */
 .workspace table {
-  --table-control-height: 24px;
+  --table-control-height: 26px;
   --table-control-radius: 4px;
 }
 

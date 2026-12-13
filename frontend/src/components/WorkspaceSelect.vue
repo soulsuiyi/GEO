@@ -72,7 +72,7 @@ function keepFocusOnTagRemoval(event) {
 }
 
 .workspace-select :deep(.el-select__wrapper) {
-  min-height: 38px;
+  min-height: 36px;
   padding: 6px 11px;
   border-radius: 8px;
   background: #fff;

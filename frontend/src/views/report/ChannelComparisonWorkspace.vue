@@ -1,10 +1,10 @@
 <script setup>
-import { formatBeijingTime } from '../beijingTime.js'
-import WorkspaceSelect from './WorkspaceSelect.vue'
+import { formatBeijingTime } from '../../beijingTime.js'
+import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
-import { request } from '../api/request.js'
-import { channelLabel } from '../collectionChannels.js'
+import { request } from '../../api/request.js'
+import { channelLabel } from '../../collectionChannels.js'
 
 const props = defineProps({ brandId: String, apiReport: Object, webBatches: Array, apiEvidence: Array, config: Object })
 const webBatch = ref(props.apiReport.webBatchId ?? '')
