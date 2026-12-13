@@ -1,4 +1,5 @@
 <script setup>
+import ApiBatchProgress from './ApiBatchProgress.vue'
 import BrandSelect from '../../components/BrandSelect.vue'
 import DiagnosisForm from '../diagnosis/DiagnosisForm.vue'
 import { formatBeijingTime } from '../../beijingTime.js'
@@ -24,6 +25,18 @@ const { rows: reports, page: reportPage, total: reportTotal, size: reportSize } 
 const plans=ref([])
 const trends=ref([])
 const detail=ref(null)
+const progress = ref(null)
+
+async function showRun(data) {
+  if (data.batchId) {
+    detail.value = null
+    await progress.value?.refresh()
+    plans.value = (await api.value.plans()).data
+    return
+  }
+  await load()
+  await open(data.reportId)
+}
 const options=ref({mode:'DISABLED',platforms:[]})
 const realChannels=ref([])
 const deviceCapture=ref(null)
@@ -57,7 +70,7 @@ async function run(action) {
   catch(failure){
     error.value=({
       401:'登录已失效，请重新登录。',403:'当前角色无权执行此操作。',404:'记录不存在或品牌不可用。',
-      409:'未找到可执行的题集，或计划已暂停。请检查问题库与计划状态。',
+      409:'请检查题集、渠道和计划状态，已有批次执行时请勿重复启动。',
       503:'当前采集模式未启用。',400:'请核对所选平台、题量或监控计划配置。',
     })[failure.response?.status] || '服务暂不可用，请稍后重试。'
   } finally {busy.value=false}
@@ -118,8 +131,7 @@ function diagnose(){
       questionLimit:options.value.mode==='API' && !sameQuestionsBatch.value ? questionLimit.value : null,
       webBatchId:sameQuestionsBatch.value || null,
     })
-    await load()
-    await open(response.data.reportId)
+    await showRun(response.data)
   })
 }
 function startPlan(reportId){
@@ -135,14 +147,14 @@ function savePlan(){
 function toggle(plan){
   run(async()=>{
     await api.value.changeStatus(plan.id, plan.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE')
+    await progress.value?.refresh()
     await load()
   })
 }
 function runPlan(plan){
   run(async()=>{
     const result=await api.value.runPlan(plan.id)
-    await load()
-    await open(result.data.reportId)
+    await showRun(result.data)
   })
 }
 
@@ -185,6 +197,8 @@ onMounted(()=>run(async()=>{
         :web-batches="webBatches" v-model:platform-ids="platformIds" v-model:question-limit="questionLimit"
         v-model:same-questions-batch="sameQuestionsBatch" @diagnose="diagnose" />
     </section>
+    <ApiBatchProgress ref="progress" :key="brand" :api="api" :monitoring="!isDiagnosis" :writer="writer"
+      :busy="busy" @report="id => run(() => open(id))" @completed="run(() => loadReports(1))" />
     <details v-if="realChannels.length" class="platform-options">
       <summary>真实端渠道准备状态</summary>
       <PlatformChannelCards :channels="realChannels" v-slot="{ channels }">
@@ -213,7 +227,7 @@ onMounted(()=>run(async()=>{
           </label>
         </div>
         <label v-if="options.mode==='API'">本轮题量
-          <input v-model.number="form.questionLimit" type="number" min="1" max="10" required>
+          <input v-model.number="form.questionLimit" type="number" min="1" max="100" required>
         </label>
       </fieldset>
       <div class="actions"><ElButton native-type="submit" type="primary" :loading="busy" :disabled="!form.sourceReportId && !form.platformIds.length">保存计划</ElButton><ElButton @click="form=null">取消</ElButton></div>

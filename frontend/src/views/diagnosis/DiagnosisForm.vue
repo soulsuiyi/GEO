@@ -9,7 +9,7 @@ const platformIds = defineModel('platformIds')
 const questionLimit = defineModel('questionLimit')
 const sameQuestionsBatch = defineModel('sameQuestionsBatch')
 const invalidQuestionLimit=computed(()=>props.options.mode==='API' && !sameQuestionsBatch.value &&
-  (!Number.isInteger(questionLimit.value) || questionLimit.value<1 || questionLimit.value>10))
+  (!Number.isInteger(questionLimit.value) || questionLimit.value<1 || questionLimit.value>100))
 </script>
 
 <template>
@@ -28,8 +28,9 @@ const invalidQuestionLimit=computed(()=>props.options.mode==='API' && !sameQuest
       </WorkspaceSelect>
     </label>
     <label v-if="options.mode==='API' && !sameQuestionsBatch">本轮题量
-      <input v-model.number="questionLimit" type="number" min="1" max="10" required>
+      <input v-model.number="questionLimit" type="number" min="1" max="100" required>
     </label>
+    <small v-if="options.mode==='API' && !sameQuestionsBatch">每个平台最多 100 题，按实际可用题量执行，可能产生费用。</small>
     <ElButton type="primary" :loading="busy" :disabled="!platformIds.length || invalidQuestionLimit"
       @click="$emit('diagnose')">发起诊断</ElButton>
   </fieldset>
@@ -39,6 +40,7 @@ const invalidQuestionLimit=computed(()=>props.options.mode==='API' && !sameQuest
 .platform-options { margin: 0; background: white; padding: 0; border: 0; }
 legend { margin-bottom: 8px; }
 .platform-options > label { display: inline-flex; vertical-align: middle; align-items: center; gap: 8px; margin: 12px 16px 0 0; }
-input[type="number"] { width: 5em; }
+input[type="number"] { width: 6em; }
+small { margin-right: 16px; vertical-align: middle; color: var(--muted); }
 .el-button { vertical-align: middle; margin: 12px 0 0; min-height: 36px; }
 </style>

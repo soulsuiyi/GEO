@@ -1,0 +1,180 @@
+package com.geomonitor;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+
+/** 手动运行的隔离回归。只接受本机临时库及本地供应商替身，禁止指向开发业务库。 */
+public class AsyncBatchSmoke {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final String PASSWORD = UUID.randomUUID().toString();
+    private static String root;
+    private static volatile boolean rejectDeep;
+    private static final AtomicInteger pending = new AtomicInteger();
+
+    private static JsonNode call(String verb, String path, String token, Object data, int expected) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(root + path)).header("Content-Type","application/json");
+        if (token != null) builder.header("Authorization","Bearer " + token);
+        var body = data == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(data));
+        var response = HTTP.send(builder.method(verb, body).build(), HttpResponse.BodyHandlers.ofString());
+        check(response.statusCode() == expected, verb + " " + path + " got " + response.statusCode());
+        return JSON.readTree(response.body());
+    }
+
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    private static String login(String name) throws Exception {
+        return call("POST","/auth/login",null,Map.of("loginName",name,"password",PASSWORD),200)
+                .get("accessToken").asText();
+    }
+
+    public static void main(String[] args) throws Exception {
+        String url = System.getenv("GEO_DB_URL");
+        if (url == null || !url.matches("jdbc:mysql://127[.]0[.]0[.]1:[0-9]+/geo_async_test[?].*")) {
+            throw new IllegalArgumentException("需要本机独立空库 geo_async_test");
+        }
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var executor = Executors.newFixedThreadPool(6);
+        server.setExecutor(executor);
+        var requests = new AtomicInteger();
+        var active = new AtomicInteger();
+        var peak = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            boolean deep = exchange.getRequestURI().getPath().equals("/deep");
+            if (deep) peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+            pending.incrementAndGet();
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                int n = requests.incrementAndGet();
+                try { Thread.sleep(rejectDeep ? 300 : 70); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+                var body = JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("message",Map.of("content","local response")))));
+                exchange.sendResponseHeaders(n == 1 || (rejectDeep && deep) ? 503 : 200, body.length);
+                exchange.getResponseBody().write(body);
+            } finally {
+                pending.decrementAndGet();
+                if (deep) active.decrementAndGet();
+            }
+        });
+        server.start();
+        String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+        try (var ctx = SpringApplication.run(GeomonitorApplication.class, "--server.port=0","--server.address=127.0.0.1",
+                "--spring.profiles.active=mysql","--spring.datasource.url=" + url,
+                "--GEO_BOOTSTRAP_ADMIN_LOGIN=fixture","--GEO_BOOTSTRAP_ADMIN_PASSWORD=" + PASSWORD,
+                "--GEO_REAL_API_ENABLED=true","--GEO_SIMULATION_ENABLED=false","--geo.api.dispatch-ms=40",
+                "--GEO_API_PLATFORM_CONCURRENCY=2","--GEO_API_DEEPSEEK_CONCURRENCY=1","--GEO_API_PLATFORM_INTERVAL_MS=20","--GEO_API_RETRIES=1",
+                "--geo.redis-streams.key=geo:test:" + UUID.randomUUID(),
+                "--DEEPSEEK_API_ENDPOINT=" + endpoint + "/deep","--DASHSCOPE_API_ENDPOINT=" + endpoint + "/qwen",
+                "--DEEPSEEK_API_KEY=fixture","--DASHSCOPE_API_KEY=fixture")) {
+            root = "http://127.0.0.1:" + ((ServletWebServerApplicationContext)ctx).getWebServer().getPort() + "/api/v1";
+            boolean streams = ctx.getEnvironment().getProperty("geo.redis-streams.enabled", Boolean.class, false);
+            check(streams == !ctx.getBeansOfType(com.geomonitor.scheduler.MonitoringPlanStream.class).isEmpty(), "stream mode");
+            System.out.println("STREAMS=" + streams);
+            verify(ctx.getBean(JdbcClient.class));
+            check(peak.get() == 1, "platform concurrency");
+            System.out.println("ASYNC_OK requests=" + requests.get() + " peak=" + peak.get());
+        } finally {
+            server.stop(0);
+            executor.shutdownNow();
+        }
+    }
+
+    private static void verify(JdbcClient db) throws Exception {
+        String admin = login("fixture");
+        for (String name : List.of("orgone","orgtwo")) {
+            call("POST","/platform/enterprises",admin,Map.of("name",name,"code",name,"loginName",name,"password",PASSWORD),201);
+        }
+        String token = login("orgone");
+        String outside = login("orgtwo");
+        long brand = call("POST","/brands",token,Map.of("name","Test","code","one"),201).get("id").asLong();
+        long other = call("POST","/brands",token,Map.of("name","Other","code","two"),201).get("id").asLong();
+        String base = "/brands/" + brand + "/monitoring";
+        String jobs = base + "/api-batches";
+        db.sql("""
+                INSERT INTO question(enterprise_id,brand_id,category,user_perspective,intent_type,question_text,
+                    source_type,status,confirmed_by,confirmed_at,created_by,priority)
+                SELECT b.enterprise_id,b.id,'BRAND','USER','LEARN',CONCAT('fixture ',x.n,'-',y.n),
+                    'MANUAL','ACTIVE',u.id,NOW(6),u.id,'CORE'
+                FROM brand b JOIN sys_user u ON u.login_name='orgone'
+                CROSS JOIN JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(n INT PATH '$')) x
+                CROSS JOIN JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(n INT PATH '$')) y WHERE b.id=?
+                """).param(brand).update();
+        var ids = db.sql("SELECT id FROM platform WHERE code IN ('DEEPSEEK','QWEN')").query(Long.class).list();
+        var input = Map.of("questionLimit",100,"platformIds",ids);
+        long id = call("POST",base+"/diagnoses",token,input,201).get("batchId").asLong();
+        check(id > 0,"batch id");
+        check(id == call("POST",base+"/diagnoses",token,input,201).get("batchId").asLong(), "dedup");
+        String control = jobs + "/" + id + "/";
+        call("POST",control+"PAUSE",outside,null,404);
+        call("GET",jobs,outside,null,404);
+        call("GET","/brands/"+other+"/monitoring/api-batches?batchId="+id,token,null,404);
+        call("POST",control+"PAUSE",token,null,204);
+        Thread.sleep(400);
+        var paused = call("GET",jobs,token,null,200).get(0);
+        check(paused.get("total").asInt()==200 && paused.get("status").asText().equals("PAUSED"),"pause");
+        // 模拟一个已领取但进程中断的任务，确认重领时关闭旧尝试。
+        long stale = db.sql("SELECT MAX(id) FROM monitor_task WHERE status='PENDING' AND batch_id=?")
+                .param(id).query(Long.class).single();
+        db.sql("UPDATE monitor_task SET status='RUNNING',lease_expires_at=NOW(6)-INTERVAL 1 SECOND WHERE id=?").param(stale).update();
+        db.sql("INSERT INTO monitor_attempt(task_id,attempt_no,status,started_at) VALUES (?,1,'RUNNING',NOW(6))").param(stale).update();
+        call("POST",control+"RESUME",token,null,204);
+        JsonNode done = null;
+        for (int i=0; i<240; i++) {
+            Thread.sleep(250);
+            done = call("GET",jobs+"?batchId="+id,token,null,200).get(0);
+            if (done.path("reportId").asLong()>0) break;
+        }
+        check(done != null && done.path("succeeded").asInt()==200,"completion " + done);
+        check(db.sql("SELECT COUNT(*) FROM monitor_attempt WHERE status='EXPIRED'").query(Integer.class).single()==1,"expiry");
+        check(db.sql("SELECT COUNT(*) FROM monitor_attempt WHERE error_code='API_HTTP_503' AND duration_ms>0")
+                .query(Integer.class).single()==1,"retry");
+        long report = done.get("reportId").asLong();
+        var detail = call("GET",base+"/reports/"+report,token,null,200);
+        check(JSON.readTree(detail.get("metricsSnapshot").asText()).size()==2,"platform aggregation");
+        rejectDeep = true;
+        long partial = call("POST",base+"/diagnoses",token,Map.of("questionLimit",1,"platformIds",ids),201)
+                .get("batchId").asLong();
+        for (int i=0; i<80; i++) {
+            Thread.sleep(150);
+            done = call("GET",jobs+"?batchId="+partial,token,null,200).get(0);
+            if (done.path("reportId").asLong()>0) break;
+        }
+        check("PARTIAL".equals(done.path("status").asText()), "expected partial " + done);
+        var failure = call("GET",base+"/reports/"+done.get("reportId").asLong()+"/failures",token,null,200).get(0);
+        check(failure.get("retryCount").asInt()==1 && failure.get("attempts").size()==2
+                && failure.get("attempts").get(1).get("durationMs").asInt()>0
+                && failure.get("question").asText().startsWith("fixture"), "failure details");
+        long plan = call("POST",base+"/plans",token,Map.of("sourceReportId",report,"intervalDays",1,"name","test"),201)
+                .get("id").asLong();
+        String run = base+"/plans/"+plan+"/runs";
+        long batch = call("POST",run,token,null,201).get("batchId").asLong();
+        call("POST",run,token,null,409);
+        for (int i=0; i<100 && pending.get()==0; i++) Thread.sleep(25);
+        check(pending.get()>0, "expected in-flight request");
+        call("POST",jobs+"/"+batch+"/CANCEL",token,null,204);
+        Thread.sleep(600);
+        check(db.sql("SELECT COUNT(*) FROM monitor_result r JOIN monitor_task t ON r.task_id=t.id WHERE t.batch_id=?")
+                .param(batch).query(Integer.class).single()==0,"late write");
+
+        var cancelled = call("GET",jobs+"?monitoring=true",token,null,200).get(0);
+        check(cancelled.path("status").asText().equals("CANCELLED") && cancelled.path("reportId").asLong()==0,"cancel");
+    }
+}

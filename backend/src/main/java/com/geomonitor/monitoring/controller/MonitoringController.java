@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import com.geomonitor.common.dto.PageRequest;
 import com.geomonitor.common.dto.PageResponse;
+import com.geomonitor.monitoring.dto.RunResponse;
 import com.geomonitor.monitoring.dto.CreateDiagnosisRequest;
 import com.geomonitor.monitoring.dto.CreateMonitoringPlanRequest;
 import com.geomonitor.monitoring.dto.DiagnosisOptionsResponse;
@@ -50,9 +51,9 @@ public class MonitoringController {
 
     @PostMapping("/diagnoses")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Long> diagnose(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
+    public RunResponse diagnose(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId,
                                       @RequestBody CreateDiagnosisRequest input) {
-        return Map.of("reportId", diagnosis.diagnose(auth.current(jwt), brandId, input));
+        return diagnosis.diagnose(auth.current(jwt), brandId, input);
     }
 
     @GetMapping("/diagnosis-options")
@@ -135,7 +136,7 @@ public class MonitoringController {
 
     @PostMapping("/plans/{id}/runs")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Long> run(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
-        return Map.of("reportId", monitoring.runNow(auth.current(jwt), brandId, id));
+    public RunResponse run(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long id) {
+        return monitoring.runNow(auth.current(jwt), brandId, id);
     }
 }

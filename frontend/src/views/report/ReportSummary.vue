@@ -11,7 +11,7 @@ const failurePanel = ref(null)
 const failureHeading = ref(null)
 const statuses={SUCCEEDED:'成功',PARTIAL:'部分失败',FAILED:'失败'}
 const statusTypes = { SUCCEEDED: 'success', PARTIAL: 'warning', FAILED: 'danger' }
-const failureLabels={API_CHANNEL_DISABLED:'渠道已停用或已更换采集实现',API_KEY_MISSING:'未配置平台密钥',API_TIMEOUT:'调用超时',API_EMPTY_ANSWER:'平台未返回回答',API_RESPONSE_ERROR:'响应格式异常',API_NETWORK_ERROR:'连接异常',API_ENDPOINT_INVALID:'端点配置无效',API_CONFIGURATION_INVALID:'接口配置无效',API_INTERRUPTED:'调用中断',API_HTTP_401:'鉴权失败',API_HTTP_429:'平台限流',API_PLAN_PAUSED:'计划已暂停',API_BATCH_TIMEOUT:'达到批次时限'}
+const failureLabels={LEASE_EXPIRED:'执行租约超时，未收到完成回执',API_CHANNEL_DISABLED:'渠道已停用或已更换采集实现',API_KEY_MISSING:'未配置平台密钥',API_TIMEOUT:'调用超时',API_EMPTY_ANSWER:'平台未返回回答',API_RESPONSE_ERROR:'响应格式异常',API_NETWORK_ERROR:'连接异常',API_ENDPOINT_INVALID:'端点配置无效',API_CONFIGURATION_INVALID:'接口配置无效',API_INTERRUPTED:'调用中断',API_HTTP_401:'鉴权失败',API_HTTP_429:'平台限流',API_PLAN_PAUSED:'计划已暂停',API_BATCH_TIMEOUT:'达到批次时限'}
 const pct=value=>value===null || value===undefined ? '无样本' : value+'%'
 
 function showFailures() {

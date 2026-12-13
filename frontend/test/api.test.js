@@ -51,3 +51,13 @@ test('区分渠道密钥、账号授权与终端会话', async () => {
   assert.equal(revoke.data.url, '/collection-accounts/2/brands/4')
   assert.equal((await account.probe(2, 7)).data.url, '/collection-accounts/2/sessions/7/login-probe')
 })
+
+test('异步 API 进度和控制均绑定当前品牌与批次', async () => {
+  const api = monitoringApi(18, config)
+  assert.equal((await api.batches(true)).data.url, '/brands/18/monitoring/api-batches')
+  for (const action of ['PAUSE','RESUME','CANCEL']) {
+    const { data } = await api.control(46, action)
+    assert.equal(data.method, 'post')
+    assert.equal(data.url, '/brands/18/monitoring/api-batches/46/' + action)
+  }
+})

@@ -88,7 +88,7 @@ mvn spring-boot:run
 
 | 变量 | 本地值 | 用途 |
 | --- | --- | --- |
-| `GEO_REDIS_STREAMS_ENABLED` | `true` | 将到期监测计划交给 Redis Streams 消费组执行。省略时继续使用 MySQL 定时执行。 |
+| `GEO_REDIS_STREAMS_ENABLED` | `true` | 到期计划和 API 任务分别使用独立流。IDEA 省略时使用 MySQL 轮询。 |
 | `GEO_REDIS_URL` | `redis://127.0.0.1:6379` | Redis 地址。启用认证时通过本机环境变量传入实际连接地址。 |
 | `GEO_REDIS_STREAM_KEY` | `geo:monitoring:due-plans` | 默认队列键。多个环境共用 Redis 时各用独立的键。 |
 
@@ -168,7 +168,21 @@ $env:GEO_SIMULATION_ENABLED = 'true'
 
 API 模式下可从诊断页选取「网页批次的同题」。生成的报告会保留网页批次关联，也可在 API 历史报告中手动选择网页批次对照。系统按相同平台、北京时间日期、题目 ID 和正文快照配对。未配对任务和失败记录仍可查看，四项指标使用双方均有回答且已核验的数据。
 
-API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_MS` 与 `GEO_API_RETRIES` 调整。自动重试覆盖限流、超时、网络错误及部分供应商 5xx。供应商要求等待超过 3 秒时，本批记录失败与原因。计划暂停后停止发起后续请求，重新启用后可执行下一轮。
+API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_MS` 与 `GEO_API_RETRIES` 调整。自动重试覆盖限流、超时、网络错误及部分供应商 5xx。遇到限流时按供应商的 Retry-After 延后请求。暂停计划只影响后续调度，如需暂停当前批次，请在进度区单独操作。
+
+### V1.21 异步 API 批次
+
+前后端需要一起升级。先备份数据库，再在 IDEA 使用 mysql 配置启动后端，由 Flyway 执行 V19。旧批次不会重新派发。模拟采集仍直接返回 reportId，真实 API 提交返回 batchId，在诊断或监测页面查看进度和报告。重复提交相同的活动诊断会复用原批次。
+
+| IDEA 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `GEO_API_WORKERS` | 4 | 单实例工作线程数，1–32 |
+| `GEO_API_PLATFORM_CONCURRENCY` | 2 | 每个平台跨实例共享的并发上限，1–32 |
+| `GEO_API_PLATFORM_INTERVAL_MS` | 500 | 同平台请求最小间隔，0–60000 毫秒 |
+
+在 IDEA 中可用 `GEO_API_DEEPSEEK_CONCURRENCY=1` 和 `GEO_API_DEEPSEEK_INTERVAL_MS=1000` 单独限制 DeepSeek。其他平台替换为对应编码。Compose 如需单独覆盖，也要将变量传入后端容器。
+
+启用 Redis 后，API 任务流在 `GEO_REDIS_STREAM_KEY` 后追加 `:api`，消费组为 `api-workers`。Redis 中断时等待恢复。MySQL 保存进度，单次任务租约为 60 秒。暂停允许在途请求完成，取消后丢弃迟到结果且不生成报告。请求已发出时仍可能计费，进程在收到回答后、入库前退出也可能导致重复调用。
 
 ### 人工采样登记与审核
 
@@ -218,4 +232,4 @@ API 默认单次等待 8 秒并自动重试 1 次，可通过 `GEO_API_TIMEOUT_M
 
 在 IDEA 的后端运行配置或启动终端中设置 `GEO_REAL_API_ENABLED=true`，并设置所需的 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY`。密钥只保存在后端环境中。百炼 Key 如使用专属业务空间或其他地域，设置与 Key 匹配的 `DASHSCOPE_API_ENDPOINT`。DeepSeek 可用 `DEEPSEEK_API_ENDPOINT` 覆盖默认地址。端点配置使用完整 Chat Completions URL。模型可用 `DEEPSEEK_MODEL`、`DASHSCOPE_MODEL` 覆盖，默认分别为 `deepseek-flash`、`qwen-plus`。
 
-在「AI 可见度诊断」选择一个或多个平台，按核心题优先取 1–10 道已启用题，默认 1 道。真实请求只发送题目正文，调用可能产生费用。报告按所选平台展示成功、失败和原文。接口返回引用时记录来源，指标待正式核验。报告转持续监控沿用相同题集和渠道。真实 API 开关开启时，新建诊断和计划采用 API 模式。历史模拟计划继续使用原模式，运行时需开启模拟开关。
+在「AI 可见度诊断」选择一个或多个平台，按核心题优先取 1–100 道已启用题，默认 1 道。真实请求只发送题目正文，调用可能产生费用。报告按所选平台展示成功、失败和原文。接口返回引用时记录来源，指标待正式核验。报告转持续监控沿用相同题集和渠道。真实 API 开关开启时，新建诊断和计划采用 API 模式。历史模拟计划继续使用原模式，运行时需开启模拟开关。

@@ -2,15 +2,12 @@ package com.geomonitor.monitoring.service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.LongSupplier;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,6 +19,7 @@ import com.geomonitor.collection.strategy.CollectionStrategy.Observation;
 import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.QuestionPriority;
 import com.geomonitor.common.exception.BusinessErrors;
+import com.geomonitor.monitoring.dto.RunResponse;
 import com.geomonitor.monitoring.repository.MonitoringRepository;
 import com.geomonitor.monitoring.repository.projection.MonitoringChannelRow;
 import com.geomonitor.monitoring.repository.projection.MonitoringFactRow;
@@ -33,17 +31,17 @@ import com.geomonitor.monitoring.repository.projection.MonitoringQuestionRow;
 public class BatchExecutionService {
     private final MonitoringRepository repository;
     private final ObjectMapper json;
-    private final TransactionTemplate transaction;
+    private final ApiBatchService api;
 
     public BatchExecutionService(MonitoringRepository repository,
                                  ObjectMapper json,
-                                 PlatformTransactionManager transactionManager) {
+                                 ApiBatchService api) {
         this.repository = repository;
         this.json = json;
-        this.transaction = new TransactionTemplate(transactionManager);
+        this.api = api;
     }
 
-    LongSupplier prepareRun(long enterprise, long brand, long actor, Long planId, String trigger,
+    RunResponse prepareRun(long enterprise, long brand, long actor, Long planId, String trigger,
                                     List<MonitoringQuestionRow> questions, List<MonitoringChannelRow> channels,
                                     CollectionStrategy strategy, Long webBatchId) {
         if (channels.isEmpty()) throw BusinessErrors.conflict("暂无启用的采集渠道");
@@ -51,19 +49,22 @@ public class BatchExecutionService {
             throw BusinessErrors.conflict("单次最多处理 " + strategy.maxQuestions() + " 道已启用问题");
         }
         var start = now();
-        // 保存发起时的平台和渠道，供历史汇总回查。
-        var coverage = new HashMap<String, Object>(Map.of("mode", strategy.mode(), "channels", channels));
+        // 明确覆盖范围序列化顺序，使相同输入在不同进程里生成相同的诊断指纹。
+        var coverage = new LinkedHashMap<String, Object>();
+        coverage.put("mode", strategy.mode());
+        coverage.put("channels", channels);
         if (webBatchId != null) coverage.put("webBatchId", webBatchId);
         var platformSnapshot = write(coverage);
+        if (strategy.external()) {
+            return api.enqueue(enterprise, brand, actor, planId, trigger, questions, channels, start, platformSnapshot);
+        }
         long batchId = repository.insertBatch(enterprise, brand, planId, trigger, start, platformSnapshot);
         var batch = new CollectionBatch(enterprise, brand, actor, planId, batchId, start, platformSnapshot);
 
-        // 读取事实快照后先提交批次，外部调用期间不持有品牌或计划锁。
+        // 模拟数据在当前事务内生成，仍兼容原同步入口。
         var inputs = questions.stream().map(question -> new QuestionSnapshot(question,
                 repository.activeFacts(enterprise, brand, question.id()))).toList();
-        if (strategy.external()) return () -> collectBatch(batch, inputs, channels, strategy);
-        long reportId = collectBatch(batch, inputs, channels, strategy);
-        return () -> reportId;
+        return new RunResponse(null, collectBatch(batch, inputs, channels, strategy));
     }
 
     private long collectBatch(CollectionBatch batch, List<QuestionSnapshot> questions,
@@ -78,37 +79,18 @@ public class BatchExecutionService {
                         && QuestionPriority.GENERAL.name().equals(question.priority())
                         && repository.sampledRecently(batch.enterprise(), batch.brand(), batch.planId(),
                                 question.id(), channel.id())) continue;
-                var started = now();
-                var sample = strategy.collect(channel, question, input.facts(), () -> apiStopReason(batch, channel));
-                var finished = now();
-
-                // 每条外部采样独立回写。先复核企业和品牌仍启用，再保存本条任务与结果。
-                if (strategy.external()) {
-                    transaction.executeWithoutResult(status -> {
-                        lockActiveBrand(batch);
-                        saveSample(batch, channel, input, sample, started, finished, strategy.ruleVersion());
-                    });
-                } else {
-                    saveSample(batch, channel, input, sample, started, finished, strategy.ruleVersion());
-                }
+                var sample = strategy.collect(channel, question, input.facts());
+                saveSample(batch, channel, input, sample, strategy.ruleVersion());
                 observations.add(new Observation(sample, input.facts().size(), question.category()));
             }
             if (!observations.isEmpty()) summary.add(strategy.summarize(channel, observations));
         }
         if (summary.isEmpty()) throw BusinessErrors.conflict("这一轮没有到期的采集样本");
-        if (!strategy.external()) {
-            return saveReport(batch, batch.start().plusSeconds(1), strategy, summary);
-        }
-        return transaction.execute(status -> {
-            lockActiveBrand(batch);
-            var end = now();
-            repository.finishBatch(batch.enterprise(), batch.brand(), batch.id(), end);
-            return saveReport(batch, end, strategy, summary);
-        });
+        return saveReport(batch, batch.start().plusSeconds(1), strategy, summary);
     }
 
     private void saveSample(CollectionBatch batch, MonitoringChannelRow channel, QuestionSnapshot input,
-                            CollectionSample sample, LocalDateTime started, LocalDateTime finished, String ruleVersion) {
+                            CollectionSample sample, String ruleVersion) {
         var simulation = sample.simulation();
         if (simulation != null) {
             long result = repository.insertSimulatedResult(batch.enterprise(), batch.brand(), batch.id(), batch.start(),
@@ -122,32 +104,7 @@ public class BatchExecutionService {
             return;
         }
 
-        // 调用失败仍有任务和尝试记录，报告可以保留被选中但没有回答的平台。
-        long task = repository.insertApiTask(batch.enterprise(), batch.brand(), batch.id(), input.question().id(),
-                channel.id(), started, finished, sample.failure(), input.question(), channel.adapterCode());
-        int attemptNo = 1;
-        for (var attempt : sample.attempts()) {
-            repository.insertApiAttempt(task, attemptNo++, attempt.startedAt(), attempt.finishedAt(), attempt.failure());
-        }
-        if (sample.failure() != null) return;
-        long result = repository.insertApiResult(batch.enterprise(), batch.brand(), task, input.question(), write(input.facts()),
-                write(Map.of("simulated", false, "channelId", channel.id())), sample.answer(), sample.model(), finished);
-        int sequence = 1;
-        for (var citation : sample.citations()) {
-            repository.insertCitation(result, sequence++, citation.url(), citation.snippet(), citation.origin());
-        }
-    }
-
-    private String apiStopReason(CollectionBatch batch, MonitoringChannelRow channel) {
-        if (!repository.isApiChannelCurrent(channel.id(), channel.adapterCode())) return "API_CHANNEL_DISABLED";
-        if (batch.planId() != null && !repository.isPlanActive(batch.enterprise(), batch.brand(), batch.planId())) {
-            return "API_PLAN_PAUSED";
-        }
-        return now().isAfter(batch.start().plusMinutes(2)) ? "API_BATCH_TIMEOUT" : null;
-    }
-
-    private void lockActiveBrand(CollectionBatch batch) {
-        if (!repository.lockActiveBrand(batch.enterprise(), batch.brand())) throw BusinessErrors.notFound();
+        throw new IllegalStateException("模拟策略缺少评估结果");
     }
 
     private long saveReport(CollectionBatch batch, LocalDateTime end, CollectionStrategy strategy, List<ChannelSummary> summary) {

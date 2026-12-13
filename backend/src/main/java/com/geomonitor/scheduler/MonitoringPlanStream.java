@@ -76,6 +76,44 @@ public class MonitoringPlanStream {
         this.reclaimIdleMs = reclaimIdleMs;
     }
 
+    private static final String TASK_GROUP = "api-workers";
+    private final Consumer<String> taskConsumer = Consumer.from(TASK_GROUP, UUID.randomUUID().toString());
+    private boolean taskGroupReady;
+    private String taskCursor = "0-0";
+
+    /** 单独的流和消费组只传任务主键，不传品牌数据、题目或凭据。 */
+    public synchronized void publishTasks(List<Long> ids) {
+        var redis = commands();
+        for (long id : ids) redis.xadd(stream + ":api", Map.of("task", Long.toString(id)));
+    }
+
+    public synchronized List<StreamMessage<String,String>> readTasks(int limit) {
+        String key = stream + ":api";
+        var redis = commands();
+        try {
+            if (!taskGroupReady) {
+                try {
+                    redis.xgroupCreate(XReadArgs.StreamOffset.from(key, "0-0"), TASK_GROUP, XGroupCreateArgs.Builder.mkstream());
+                } catch (RedisCommandExecutionException failure) {
+                    if (!failure.getMessage().startsWith("BUSYGROUP")) throw failure;
+                }
+                taskGroupReady = true;
+            }
+            var pending = redis.xautoclaim(key, XAutoClaimArgs.Builder.xautoclaim(taskConsumer, reclaimIdleMs, taskCursor).count(limit));
+            taskCursor = pending.getId();
+            if (!pending.getMessages().isEmpty()) return pending.getMessages();
+            return redis.xreadgroup(taskConsumer, XReadArgs.Builder.count(limit), XReadArgs.StreamOffset.lastConsumed(key));
+        } catch (RuntimeException failure) {
+            taskGroupReady = false;
+            taskCursor = "0-0";
+            throw failure;
+        }
+    }
+
+    public synchronized void confirmTask(String id) {
+        commands().eval(COMPLETE, ScriptOutputType.INTEGER, new String[]{stream + ":api"}, TASK_GROUP, id);
+    }
+
     public synchronized void dispatch(List<DueMonitoringPlanRow> plans) {
         if (plans.isEmpty()) {
             return;

@@ -1,7 +1,6 @@
 package com.geomonitor.monitoring.service;
 
 import java.util.List;
-import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 import org.springframework.context.annotation.Profile;
@@ -12,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.geomonitor.brand.service.BrandAccessService;
 import com.geomonitor.collection.strategy.CollectionStrategy;
 import com.geomonitor.common.exception.BusinessErrors;
+import com.geomonitor.monitoring.dto.RunResponse;
 import com.geomonitor.monitoring.dto.CreateDiagnosisRequest;
 import com.geomonitor.monitoring.dto.DiagnosisOptionsResponse;
 import com.geomonitor.monitoring.repository.MonitoringRepository;
@@ -49,9 +49,9 @@ public class DiagnosisService {
                 .orElseGet(() -> DiagnosisOptionsResponse.from("DISABLED", List.of()));
     }
 
-    /** 先在准备事务内校验品牌和选择范围，再按策略决定是否在事务外执行。 */
-    public long diagnose(Viewer actor, long brandId, CreateDiagnosisRequest input) {
-        LongSupplier execution = transaction.execute(status -> {
+    /** 提交快照与任务后立即返回，供应商调用由独立线程领取。 */
+    public RunResponse diagnose(Viewer actor, long brandId, CreateDiagnosisRequest input) {
+        return transaction.execute(status -> {
             CollectionStrategy strategy = selection.currentStrategy();
             brandAccess.requireEditor(actor);
             brandAccess.lockWritableBrand(actor, brandId);
@@ -65,7 +65,6 @@ public class DiagnosisService {
             return batches.prepareRun(actor.enterpriseId(), brandId, actor.userId(), null, "MANUAL",
                     questions, channels, strategy, input.webBatchId());
         });
-        return execution.getAsLong();
     }
 
     private List<MonitoringQuestionRow> comparisonQuestions(long enterprise, long brand, long webBatch,

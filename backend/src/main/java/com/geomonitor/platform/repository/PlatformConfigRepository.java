@@ -14,7 +14,7 @@ import com.geomonitor.platform.entity.ConfiguredChannel;
 @Repository
 @Profile("mysql")
 public class PlatformConfigRepository {
-    private static final String PLATFORM = "SELECT id,code,name,enabled,display_order FROM platform";
+    private static final String PLATFORM = "SELECT id,code,name,enabled,display_order,api_next_at FROM platform";
     private static final String CHANNEL = """
             SELECT id,platform_id,code,source_layer,device_type,enabled,display_order,adapter_code FROM platform_channel
             """;

@@ -1,6 +1,5 @@
 package com.geomonitor.monitoring.repository;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -75,6 +74,9 @@ public class MonitoringRepository {
                 JOIN enterprise e ON e.id=b.enterprise_id AND e.status='ACTIVE'
                 WHERE p.status='ACTIVE' AND p.next_run_at<=CURRENT_TIMESTAMP(6)
                   AND p.collection_mode IN (:modes)
+                  AND NOT EXISTS (SELECT 1 FROM monitor_batch a WHERE a.plan_id=p.id
+                      AND a.enterprise_id=p.enterprise_id AND a.brand_id=p.brand_id
+                      AND a.api_status IN ('PENDING','RUNNING','PAUSED'))
                 ORDER BY p.next_run_at LIMIT 12
                 """).param("modes", enabledModes).query(DueMonitoringPlanRow.class).list();
     }
@@ -88,13 +90,12 @@ public class MonitoringRepository {
                 """).params(enterprise, brand, id, dueAt).query(DueMonitoringPlanRow.class).optional();
     }
 
-    /** 在计划锁内检查最近三分钟是否有无报告批次，防止重复启动同一计划。 */
+    /** 在计划锁内检查未终结批次，暂停期间也不重复创建。 */
     public boolean hasUnfinishedPlanBatch(long enterprise, long brand, long planId) {
         return db.sql("""
                 SELECT EXISTS(SELECT 1 FROM monitor_batch b
                 WHERE b.enterprise_id=? AND b.brand_id=? AND b.plan_id=?
-                  AND b.window_start > CURRENT_TIMESTAMP(6)-INTERVAL 3 MINUTE
-                  AND NOT EXISTS(SELECT 1 FROM baseline_report r WHERE r.batch_id=b.id))
+                  AND b.api_status IN ('PENDING','RUNNING','PAUSED'))
                 """).params(enterprise, brand, planId).query(Boolean.class).single();
     }
 
@@ -246,36 +247,13 @@ public class MonitoringRepository {
                 """).params(enterprise, brand, id).query(StoredMonitoringPlanRow.class).optional();
     }
 
-    /** 直接从失败任务读取，覆盖全平台采集失败且没有结果行的情况。 */
-    public long insertApiTask(long enterprise, long brand, long batch, long question, long channel,
-                              LocalDateTime started, LocalDateTime finished, String failure, MonitoringQuestionRow questionSnapshot, String adapterCode) {
-        String status = failure == null ? "SUCCEEDED" : "API_PLAN_PAUSED".equals(failure) ? "CANCELLED" : "FAILED";
-        var key = new GeneratedKeyHolder();
-        db.sql("""
-                INSERT INTO monitor_task(enterprise_id,brand_id,batch_id,question_id,channel_id,round_no,scheduled_at,
-                    status,started_at,completed_at,outcome_code,query_params,adapter_code)
-                VALUES (?,?,?,?,?,1,?,?,?,?,?,JSON_OBJECT('simulated',false,'question',?,'category',?),?)
-                """).param(enterprise).param(brand).param(batch).param(question).param(channel).param(started)
-                .param(status).param(started).param(finished).param(failure == null ? "API_SUCCEEDED" : failure)
-                .param(questionSnapshot.questionText()).param(questionSnapshot.category()).param(adapterCode).update(key, "id");
-        return key.getKey().longValue();
-    }
-
-    public void insertApiAttempt(long task, int sequence, LocalDateTime started, LocalDateTime finished, String failure) {
-        db.sql("""
-                INSERT INTO monitor_attempt(task_id,attempt_no,status,error_code,started_at,finished_at,duration_ms)
-                VALUES (?,?,?,?,?,?,?)
-                """).param(task).param(sequence).param(failure == null ? "SUCCEEDED" : "FAILED").param(failure)
-                .param(started).param(finished).param(Math.max(0, Duration.between(started, finished).toMillis())).update();
-    }
-
     public boolean isPlanActive(long enterprise, long brand, long plan) {
         return db.sql("""
                 SELECT EXISTS(SELECT 1 FROM monitor_plan WHERE enterprise_id=? AND brand_id=? AND id=? AND status='ACTIVE')
                 """).params(enterprise, brand, plan).query(Boolean.class).single();
     }
 
-    /** 核验计数只包含已明确判定的事实和引用。 */
+    /** 保留本次任务的题目、事实和回答快照。 */
     public long insertApiResult(long enterprise, long brand, long task, MonitoringQuestionRow question,
                                 String facts, String sampling, String answer, String model, LocalDateTime captured) {
         var key = new GeneratedKeyHolder();
@@ -297,10 +275,5 @@ public class MonitoringRepository {
                 VALUES (:result,:sequence,:url,:snippet,'PENDING',:origin)
                 """).param("result", result).param("sequence", sequence)
                 .param("url", url).param("snippet", snippet).param("origin", origin.name()).update();
-    }
-
-    public void finishBatch(long enterprise, long brand, long batch, LocalDateTime end) {
-        db.sql("UPDATE monitor_batch SET window_end=? WHERE enterprise_id=? AND brand_id=? AND id=?")
-                .params(end, enterprise, brand, batch).update();
     }
 }

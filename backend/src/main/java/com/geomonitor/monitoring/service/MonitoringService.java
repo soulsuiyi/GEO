@@ -3,7 +3,6 @@ package com.geomonitor.monitoring.service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.LongSupplier;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -21,6 +20,7 @@ import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.enums.EnumCodes;
 import com.geomonitor.common.enums.MonitoringPlanStatus;
 import com.geomonitor.common.exception.BusinessErrors;
+import com.geomonitor.monitoring.dto.RunResponse;
 import com.geomonitor.monitoring.dto.CreateMonitoringPlanRequest;
 import com.geomonitor.monitoring.entity.MonitoringPlan;
 import com.geomonitor.monitoring.repository.MonitoringRepository;
@@ -93,6 +93,9 @@ public class MonitoringService {
             questionIds = sourceQuestions.isEmpty() ? List.of()
                     : repository.selectedQuestions(actor.enterpriseId(), brandId, sourceQuestions)
                             .stream().map(MonitoringQuestionRow::id).toList();
+            if (questionIds.size() != sourceQuestions.size()) {
+                throw BusinessErrors.conflict("原报告中的问题已停用，请重新选择题集");
+            }
         }
         if (questionIds.isEmpty() || channelIds.isEmpty()) {
             throw BusinessErrors.conflict("没有仍启用的问题或渠道");
@@ -116,8 +119,8 @@ public class MonitoringService {
         auditPlan(actor, brandId, id, MonitoringPlanStatus.ACTIVE.name().equals(status) ? "RESUME" : "PAUSE");
     }
 
-    public long runNow(Viewer actor, long brandId, long id) {
-        LongSupplier execution = transaction.execute(status -> {
+    public RunResponse runNow(Viewer actor, long brandId, long id) {
+        return transaction.execute(status -> {
             brandAccess.requireEditor(actor);
             brandAccess.lockWritableBrand(actor, brandId);
             var run = preparePlan(actor.enterpriseId(), brandId, id, actor.userId(), null);
@@ -125,7 +128,6 @@ public class MonitoringService {
             auditPlan(actor, brandId, id, "RUN");
             return run;
         });
-        return execution.getAsLong();
     }
 
     private void auditPlan(Viewer actor, long brand, long plan, String action) {
@@ -138,29 +140,28 @@ public class MonitoringService {
     }
 
     public void runDue(DueMonitoringPlanRow due) {
-        LongSupplier execution = transaction.execute(status -> repository.lockActiveBrand(due.enterpriseId(), due.brandId())
-                ? preparePlan(due.enterpriseId(), due.brandId(), due.id(), due.createdBy(), due.nextRunAt()) : () -> 0L);
-        execution.getAsLong();
+        transaction.execute(status -> repository.lockActiveBrand(due.enterpriseId(), due.brandId())
+                ? preparePlan(due.enterpriseId(), due.brandId(), due.id(), due.createdBy(), due.nextRunAt()) : null);
     }
 
     public void runQueuedPlan(long enterprise, long brand, long id, LocalDateTime dueAt) {
         repository.queuedPlan(enterprise, brand, id, dueAt).ifPresent(this::runDue);
     }
 
-    private LongSupplier preparePlan(long enterprise, long brand, long id, long actor, LocalDateTime dueAt) {
+    private RunResponse preparePlan(long enterprise, long brand, long id, long actor, LocalDateTime dueAt) {
         boolean scheduled = dueAt != null;
         StoredMonitoringPlanRow plan = repository.plan(enterprise, brand, id).orElseThrow(BusinessErrors::notFound);
         if (!MonitoringPlanStatus.ACTIVE.name().equals(plan.status())) {
-            if (scheduled) return () -> 0L;
+            if (scheduled) return null;
             throw BusinessErrors.conflict("请先启用计划");
         }
         // 取得计划行锁后复核到期时间，防止多个调度实例执行同一轮。
-        if (scheduled && (!dueAt.equals(plan.nextRunAt()) || plan.nextRunAt().isAfter(now()))) return () -> 0L;
+        if (scheduled && (!dueAt.equals(plan.nextRunAt()) || plan.nextRunAt().isAfter(now()))) return null;
         var matchingStrategy = selection.forMode(plan.collectionMode());
-        if (scheduled && matchingStrategy.isEmpty()) return () -> 0L;
+        if (scheduled && matchingStrategy.isEmpty()) return null;
         CollectionStrategy strategy = matchingStrategy.orElseThrow(MonitoringSelection::modeUnavailable);
         if (strategy.external() && repository.hasUnfinishedPlanBatch(enterprise, brand, id)) {
-            if (scheduled) return () -> 0L;
+            if (scheduled) return null;
             throw BusinessErrors.conflict("该计划已有采集批次在运行");
         }
         var questionIds = read(plan.questionIds());
@@ -169,10 +170,10 @@ public class MonitoringService {
         var questions = questionIds.isEmpty() ? List.<MonitoringQuestionRow>of()
                 : repository.selectedQuestions(enterprise, brand, questionIds);
         var channels = selection.availableChannels(strategy).stream().filter(c -> channelIds.contains(c.id())).toList();
-        if (questions.isEmpty() || channels.size() != channelIds.size()) {
+        if (questions.isEmpty() || questions.size() != questionIds.size() || channels.size() != channelIds.size()) {
             if (scheduled) {
                 repository.updateNextRun(enterprise, brand, id, now().plusDays(plan.intervalDays()));
-                return () -> 0L;
+                return null;
             }
             throw BusinessErrors.conflict("计划中的问题或渠道已停用");
         }

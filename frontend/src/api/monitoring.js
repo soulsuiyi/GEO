@@ -8,6 +8,8 @@ export function monitoringApi(brand, config) {
   const execution = { ...config, timeout: 180000 }
   return {
     reportPage: reports + '/page',
+    batches: monitoring => request.get(base + '/api-batches', { ...config, params: { monitoring } }),
+    control: (batch, action) => request.post(base + '/api-batches/' + batch + '/' + action, {}, config),
     options: () => Promise.all([
       request.get(base + '/diagnosis-options', config),
       request.get('/brands/' + brand + '/collection-channel-availability', config),
