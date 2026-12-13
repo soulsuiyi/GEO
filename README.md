@@ -1,5 +1,22 @@
 # GEO Monitor
 
+## 开发入口与模块边界
+
+后端根包为 `com.geomonitor`。先按业务找模块，再沿 `controller → service → repository` 查看接口、权限和 SQL。请求响应放在模块内的 `dto`，数据表映射放在 `entity`，联表结果放在 `repository.projection`。共享的枚举、常量、分页与通用错误放在 `common`。
+
+| 业务 | 前端入口（frontend/src） | 后端模块及主要类 |
+| --- | --- | --- |
+| 登录、企业、成员、品牌 | App.vue、stores/session.js、views/admin | security、tenant、brand，成员维护由 MemberService 处理 |
+| 知识与问题 | views/content、views/knowledge、views/question | knowledge、question、spreadsheet |
+| 诊断及监测 | views/diagnosis、views/monitoring | monitoring 下的 DiagnosisService、MonitoringService、MonitoringSelection、BatchExecutionService |
+| 报告和证据 | views/report、components/CitationEvidenceList.vue | report 下的 ReportService、ReportRepository、ChannelComparisonService，证据校验在 evidence |
+| 账号、渠道及采集 | views/platform、views/account、views/collection | platform、account、collection，调度入口在 scheduler |
+
+新增页面时先检查 `router/navigation.js` 的角色范围，复用 `components`、`styles/index.css` 和 `api` 中的请求封装。页面专有样式放在组件内，颜色和间距优先使用 `styles/variables.css`。服务端独立校验每次请求的企业、品牌和角色权限。
+
+在 `frontend` 目录运行 `node --test test/api.test.js` 检查导航及接口契约，运行 `npm run build` 验证打包。切换旧版本后，后端请先停止旧应用并重新构建，避免旧包中的 Spring 组件残留在编译输出中。
+
+
 GEO 监测与运营平台的一期文档和前端原型。
 
 | 内容 | 路径 |
