@@ -3,7 +3,7 @@ import { formatBeijingTime } from '../../beijingTime.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
-import { request } from '../../api/request.js'
+import { captureApi } from '../../api/capture.js'
 import { useListPage } from '../../api/listPage.js'
 import ListPagination from '../../components/ListPagination.vue'
 import { captureDiagnosticLabel, channelLabel, channelStatusLabel, isChannelReady } from '../../collectionChannels.js'
@@ -12,7 +12,7 @@ import CitationEvidenceList from '../../components/CitationEvidenceList.vue'
 
 const props = defineProps({ brand: String, channels: Array, admin: Boolean, config: Object })
 const emit = defineEmits(['batches-updated'])
-const base = '/brands/' + props.brand + '/device-collection-batches'
+const api = captureApi(props.brand, props.config)
 const list = useListPage()
 const { rows: batches, page, total, size } = list
 const questions = ref([])
@@ -76,19 +76,19 @@ function closeResult() {
 async function loadBatches() {
   const [, options] = await Promise.all([
     loadPage(),
-    request.get(base, props.config),
+    api.batches(),
   ])
   emit('batches-updated', options.data)
 }
 
 function loadPage(number = page.value) {
-  return list.load(base + '/page', props.config, {}, number)
+  return list.load(api.batchPage, props.config, {}, number)
 }
 
 defineExpose({ refreshBatches: () => run(loadBatches) })
 
 async function loadBatch(id) {
-  const response = await request.get(base + '/' + id, props.config)
+  const response = await api.batch(id)
   closeResult()
   batchId.value = id
   rows.value = response.data
@@ -96,21 +96,21 @@ async function loadBatch(id) {
 
 function submit() {
   run(async () => {
-    const { data } = await request.post(base, {
+    const { data } = await api.createBatch({
       questionIds: selectedQuestions.value,
       channelIds: selectedChannels.value,
-    }, props.config)
+    })
     await Promise.all([loadBatches(), loadBatch(data.batchId)])
   })
 }
 
 function showResult(row) {
   run(async () => {
-    const path = base + '/' + batchId.value + '/results/' + row.resultId
+    const batch = batchId.value
     closeResult()
-    result.value = (await request.get(path, props.config)).data
+    result.value = (await api.result(batch, row.resultId)).data
     if (result.value.screenshot) {
-      const { data } = await request.get(path + '/screenshot', { ...props.config, responseType: 'blob' })
+      const { data } = await api.image(batch, row.resultId)
       if (mounted) image.value = URL.createObjectURL(data)
     }
   })
@@ -119,7 +119,7 @@ function showResult(row) {
 onMounted(() => run(async () => {
   await loadBatches()
   if (props.admin) {
-    const { data } = await request.get('/brands/' + props.brand + '/questions', props.config)
+    const { data } = await api.questions()
     questions.value = data.filter(row => row.status === 'ACTIVE' && row.confirmedAt)
   }
 }))

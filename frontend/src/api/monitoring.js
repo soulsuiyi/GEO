@@ -1,13 +1,25 @@
 import { request } from './request.js'
 
-export function fetchOptions(brand, config) {
-  return Promise.all([
-    request.get('/brands/' + brand + '/monitoring/diagnosis-options', config),
-    request.get('/brands/' + brand + '/collection-channel-availability', config),
-  ])
-}
-
-export function fetchReport(brand, report, config) {
-  const path = '/brands/' + brand + '/monitoring/reports/' + report
-  return Promise.all(['', '/results', '/gaps', '/failures'].map(suffix => request.get(path + suffix, config)))
+// 每次切换品牌重新构建路径，耗时较长的执行请求沿用原有超时设置。
+export function monitoringApi(brand, config) {
+  const base = '/brands/' + brand + '/monitoring'
+  const plans = base + '/plans'
+  const reports = base + '/reports'
+  const execution = { ...config, timeout: 180000 }
+  return {
+    reportPage: reports + '/page',
+    options: () => Promise.all([
+      request.get(base + '/diagnosis-options', config),
+      request.get('/brands/' + brand + '/collection-channel-availability', config),
+    ]),
+    report: id => Promise.all(['', '/results', '/gaps', '/failures']
+      .map(suffix => request.get(reports + '/' + id + suffix, config))),
+    addGap: (id, data) => request.post(reports + '/' + id + '/gaps', data, config),
+    trends: () => request.get(base + '/trends', config),
+    diagnose: data => request.post(base + '/diagnoses', data, execution),
+    plans: () => request.get(plans, config),
+    createPlan: data => request.post(plans, data, config),
+    changeStatus: (id, status) => request.patch(plans + '/' + id + '/status', { status }, config),
+    runPlan: id => request.post(plans + '/' + id + '/runs', {}, execution),
+  }
 }

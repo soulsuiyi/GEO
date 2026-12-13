@@ -1,12 +1,12 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElOption, ElTag } from 'element-plus'
-import { request } from '../../api/request.js'
+import { platformApi } from '../../api/platform.js'
 import { channelLabel } from '../../collectionChannels.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 
 const props = defineProps({ config: Object })
-const base = '/platform/collection'
+const api = platformApi(props.config)
 const platforms = ref([])
 const adapters = ref([])
 const activeId = ref(null)
@@ -47,7 +47,7 @@ async function run(action) {
 }
 
 async function load() {
-  platforms.value = (await request.get(base + '/platforms', props.config)).data
+  platforms.value = (await api.platforms()).data
   if (!active.value) activeId.value = platforms.value[0]?.id ?? null
 }
 
@@ -74,8 +74,8 @@ function editChannel(item) {
 
 function editKey(channel) {
   run(async () => {
-    const path = base + '/platforms/' + activeId.value + '/channels/' + channel.id + '/api-key'
-    const { data } = await request.get(path, props.config)
+    const path = api.keyPath(activeId.value, channel.id)
+    const { data } = await api.keyStatus(path)
     platformForm.value = null
     channelForm.value = null
     keyForm.value = { channel, path, status: data.status, value: '', confirmClear: false }
@@ -86,8 +86,8 @@ function updateKey(clear = false) {
   const entry = keyForm.value
   run(async () => {
     try {
-      if (clear) await request.delete(entry.path, props.config)
-      else await request.put(entry.path, { key: entry.value }, props.config)
+      if (clear) await api.clearKey(entry.path)
+      else await api.saveKey(entry.path, entry.value)
       entry.status = clear ? 'CLEARED' : 'CONFIGURED'
       entry.confirmClear = false
     } finally {
@@ -100,9 +100,8 @@ function savePlatform() {
   run(async () => {
     const { id, code, name, status, displayOrder } = platformForm.value
     const input = { code, name, enabled: status === 'ACTIVE', displayOrder }
-    const path = base + '/platforms'
-    if (id) await request.put(path + '/' + id, input, props.config)
-    else activeId.value = (await request.post(path, input, props.config)).data.id
+    const response = await api.savePlatform(id, input)
+    if (!id) activeId.value = response.data.id
     platformForm.value = null
     await load()
   })
@@ -112,16 +111,14 @@ function saveChannel() {
   run(async () => {
     const { id, code, adapterCode, status, displayOrder } = channelForm.value
     const input = { code, adapterCode: adapterCode || null, enabled: status === 'ACTIVE', displayOrder }
-    const path = base + '/platforms/' + activeId.value + '/channels'
-    if (id) await request.put(path + '/' + id, input, props.config)
-    else await request.post(path, input, props.config)
+    await api.saveChannel(activeId.value, id, input)
     channelForm.value = null
     await load()
   })
 }
 
 onMounted(() => run(async () => {
-  adapters.value = (await request.get(base + '/adapters', props.config)).data
+  adapters.value = (await api.adapters()).data
   await load()
 }))
 </script>

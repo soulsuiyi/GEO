@@ -3,14 +3,14 @@ import { beijingNowInput, formatBeijingTime } from '../../beijingTime.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
-import { request } from '../../api/request.js'
+import { captureApi } from '../../api/capture.js'
 import { useListPage } from '../../api/listPage.js'
 import ListPagination from '../../components/ListPagination.vue'
 import { channelLabel } from '../../collectionChannels.js'
 
 const props = defineProps({ brand: String, channels: Array, submitter: Boolean, reviewer: Boolean, config: Object })
 const emit = defineEmits(['published'])
-const path = '/brands/' + props.brand + '/manual-captures'
+const api = captureApi(props.brand, props.config)
 const list = useListPage()
 const { rows, page, total, size } = list
 const questions = ref([])
@@ -55,7 +55,7 @@ function close() {
 
 function refresh(number = page.value) {
   const params = status.value ? { status: status.value } : {}
-  return list.load(path + '/page', props.config, params, number)
+  return list.load(api.manualPage, props.config, params, number)
 }
 
 function toggleForm() {
@@ -95,12 +95,12 @@ function submit() {
     return
   }
   run(async () => {
-    await request.post(path, {
+    await api.register({
       questionId: form.questionId, channelId: form.channelId,
       capturedAt: new Date(form.capturedAt + '+08:00').toISOString(), answer: form.answer,
       citations: [...new Set(urls)].map(url => ({ url })),
       screenshotPng: await pngBase64(screenshot.value),
-    }, props.config)
+    })
     Object.assign(form, { questionId: '', channelId: '', capturedAt: '', answer: '', sources: '' })
     screenshot.value = null
     showForm.value = false
@@ -112,12 +112,11 @@ function submit() {
 function open(row) {
   run(async () => {
     close()
-    const url = path + '/' + row.id
-    const { data } = await request.get(url, props.config)
+    const { data } = await api.sample(row.id)
     if (!mounted) return
     detail.value = { ...row, ...data }
     if (data.screenshot) {
-      const response = await request.get(url + '/screenshot', { ...props.config, responseType: 'blob' })
+      const response = await api.sampleImage(row.id)
       if (mounted) image.value = URL.createObjectURL(response.data)
     }
   })
@@ -129,7 +128,7 @@ function review(decision) {
     return
   }
   run(async () => {
-    await request.put(path + '/' + detail.value.id + '/review', { decision, note: note.value }, props.config)
+    await api.review(detail.value.id, { decision, note: note.value })
     close()
     if (decision === 'APPROVED') emit('published')
     await refresh()
@@ -139,7 +138,7 @@ function review(decision) {
 onMounted(() => run(async () => {
   await refresh()
   if (props.submitter) {
-    const { data } = await request.get('/brands/' + props.brand + '/questions', props.config)
+    const { data } = await api.questions()
     questions.value = data.filter(question => question.status === 'ACTIVE' && question.confirmedAt)
   }
 }))

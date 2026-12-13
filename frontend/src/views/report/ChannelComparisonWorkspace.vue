@@ -3,10 +3,11 @@ import { formatBeijingTime } from '../../beijingTime.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElOption } from 'element-plus'
-import { request } from '../../api/request.js'
+import { captureApi } from '../../api/capture.js'
 import { channelLabel } from '../../collectionChannels.js'
 
 const props = defineProps({ brandId: String, apiReport: Object, webBatches: Array, apiEvidence: Array, config: Object })
+const api = captureApi(props.brandId, props.config)
 const webBatch = ref(props.apiReport.webBatchId ?? '')
 const comparison = ref(null)
 const evidence = ref(null)
@@ -38,8 +39,7 @@ function load() {
   if (!webBatch.value) return
   run(async () => {
     closeEvidence()
-    const path = '/brands/' + props.brandId + '/monitoring/reports/' + props.apiReport.id + '/channel-comparison'
-    comparison.value = (await request.get(path, { ...props.config, params: { webBatchId: webBatch.value } })).data
+    comparison.value = (await api.compare(props.apiReport.id, webBatch.value)).data
   })
 }
 
@@ -60,13 +60,12 @@ function viewEvidence(pair, channel) {
     return
   }
   run(async () => {
-    const path = '/brands/' + props.brandId + '/device-collection-batches/' + comparison.value.webBatchId
-      + '/results/' + pair.web.resultId
-    const data = (await request.get(path, props.config)).data
+    const batch = comparison.value.webBatchId
+    const data = (await api.result(batch, pair.web.resultId)).data
     if (!mounted) return
     evidence.value = { channel, ...data }
     if (data.screenshot) {
-      const image = await request.get(path + '/screenshot', { ...props.config, responseType: 'blob' })
+      const image = await api.image(batch, pair.web.resultId)
       if (mounted) screenshot.value = URL.createObjectURL(image.data)
     }
   })

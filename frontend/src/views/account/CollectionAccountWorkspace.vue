@@ -1,13 +1,14 @@
 <script setup>
+import { listBrands } from '../../api/brands.js'
 import { formatBeijingTime } from '../../beijingTime.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
-import { request } from '../../api/request.js'
+import { accountApi } from '../../api/account.js'
 import { captureDiagnosticLabel, channelLabel } from '../../collectionChannels.js'
 
 const props = defineProps({ config: { type: Object, required: true } })
-const base = '/collection-accounts'
+const api = accountApi(props.config)
 const accounts = ref([])
 const channels = ref([])
 const devices = ref([])
@@ -25,7 +26,7 @@ const deviceForm = reactive({ deviceCode: '', deviceType: 'PC' })
 const brandId = ref('')
 const loginLabels = { PENDING: '待确认', MANUAL_CONFIRMED: '人工已确认', VERIFIED: '设备已验证', REAUTH_REQUIRED: '待重新授权' }
 const deviceLabels = { PC: '电脑', ANDROID: 'Android', IOS: 'iOS' }
-const path = computed(() => base + '/' + detail.value.account.id)
+const accountId = computed(() => detail.value.account.id)
 const platforms = computed(() => [...new Map(channels.value.map(c => [c.platformId, c.platformName]))])
 const filtered = computed(() => accounts.value.filter(a =>
   (!filter.platform || a.platformId === filter.platform) && (!filter.status || a.status === filter.status)))
@@ -55,14 +56,14 @@ async function run(action) {
 }
 
 async function refreshAccounts() {
-  const result = await request.get(base, props.config)
+  const result = await api.accounts()
   accounts.value = result.data.map(({ account, brandIds, confirmedChannelIds }) => ({
     ...account, brandIds, confirmedChannelIds,
   }))
 }
 
 async function refreshDetail(id = detail.value?.account.id) {
-  if (id) detail.value = (await request.get(base + '/' + id, props.config)).data
+  if (id) detail.value = (await api.account(id)).data
 }
 
 function edit(row) {
@@ -74,8 +75,8 @@ function edit(row) {
 
 function save() {
   run(async () => {
-    const result = editing.value === 'new' ? await request.post(base, form, props.config)
-      : await request.patch(base + '/' + editing.value, form, props.config)
+    const result = editing.value === 'new' ? await api.create(form)
+      : await api.update(editing.value, form)
     editing.value = false
     await refreshAccounts()
     await refreshDetail(result.data.id)
@@ -97,21 +98,20 @@ function updateDetail(action) {
 
 function grant() {
   updateDetail(async () => {
-    await request.put(path.value + '/brands/' + brandId.value, null, props.config)
+    await api.grant(accountId.value, brandId.value)
     brandId.value = ''
   })
 }
 
 function bind() {
   updateDetail(async () => {
-    await request.post(path.value + '/sessions', binding, props.config)
+    await api.bind(accountId.value, binding)
     Object.assign(binding, { channelId: '', deviceId: '', sessionRef: '' })
   })
 }
 
 function sessionAction(session, action) {
-  const url = path.value + '/sessions/' + session.id
-  updateDetail(() => action ? request.put(url + '/' + action, null, props.config) : request.delete(url, props.config))
+  updateDetail(() => action ? api.sessionAction(accountId.value, session.id, action) : api.unbind(accountId.value, session.id))
 }
 
 function requestProbe(session) {
@@ -120,11 +120,11 @@ function requestProbe(session) {
     error.value = '请先为绑定设备签发采集凭据。'
     return
   }
-  updateDetail(() => request.post(path.value + '/sessions/' + session.id + '/login-probe', null, props.config))
+  updateDetail(() => api.probe(accountId.value, session.id))
 }
 
 async function refreshDevices() {
-  devices.value = (await request.get('/collection-devices', props.config)).data
+  devices.value = (await api.devices()).data
 }
 
 function changeCredential(device, revoke = false) {
@@ -133,11 +133,10 @@ function changeCredential(device, revoke = false) {
   )) return
   run(async () => {
     issuedCredential.value = null
-    const endpoint = '/collection-devices/' + device.id + '/agent-credential'
     if (revoke) {
-      await request.delete(endpoint, props.config)
+      await api.revokeCredential(device.id)
     } else {
-      issuedCredential.value = (await request.post(endpoint, null, props.config)).data
+      issuedCredential.value = (await api.issueCredential(device.id)).data
     }
     await refreshDevices()
   })
@@ -145,7 +144,7 @@ function changeCredential(device, revoke = false) {
 
 function register() {
   run(async () => {
-    await request.post('/collection-devices', deviceForm, props.config)
+    await api.register(deviceForm)
     await refreshDevices()
     deviceForm.deviceCode = ''
   })
@@ -154,9 +153,9 @@ function register() {
 onMounted(() => run(async () => {
   await Promise.all([
     refreshAccounts(),
-    request.get('/collection-channels', props.config).then(result => { channels.value = result.data }),
+    api.channels().then(result => { channels.value = result.data }),
     refreshDevices(),
-    request.get('/brands', props.config).then(result => { brands.value = result.data }),
+    listBrands(props.config).then(result => { brands.value = result.data }),
   ])
 }))
 </script>
@@ -279,7 +278,7 @@ onMounted(() => run(async () => {
       </form>
       <ul v-if="detail.brandIds.length">
         <li v-for="id in detail.brandIds" :key="id">{{ brandName(id) }}
-          <ElButton type="danger" link :disabled="busy" @click="updateDetail(() => request.delete(path + '/brands/' + id, props.config))">撤销授权</ElButton>
+          <ElButton type="danger" link :disabled="busy" @click="updateDetail(() => api.revoke(accountId, id))">撤销授权</ElButton>
         </li>
       </ul>
       <p v-else>暂无品牌授权</p>

@@ -1,12 +1,12 @@
 <script setup>
 import BrandSelect from '../../components/BrandSelect.vue'
 import DiagnosisForm from '../diagnosis/DiagnosisForm.vue'
-import { fetchReport, fetchOptions } from '../../api/monitoring.js'
 import { formatBeijingTime } from '../../beijingTime.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
-import { request } from '../../api/request.js'
+import { listBrands } from '../../api/brands.js'
+import { monitoringApi } from '../../api/monitoring.js'
 import { useListPage } from '../../api/listPage.js'
 import ListPagination from '../../components/ListPagination.vue'
 import { channelLabel, channelStatusLabel, isChannelReady } from '../../collectionChannels.js'
@@ -43,8 +43,7 @@ const writer=computed(()=>['ENTERPRISE_ADMIN','OPERATOR'].includes(props.role))
 const captureReviewer=computed(()=>['ENTERPRISE_ADMIN','REVIEWER'].includes(props.role))
 const gapWriter=computed(()=>writer.value || props.role==='REVIEWER')
 const gapTypes={NOT_SEEN:'没看见',NOT_UNDERSTOOD:'没看懂',NOT_TRUSTED:'不相信',NOT_ANSWERED:'不是答案'}
-const base=computed(()=>'/brands/'+brand.value+'/monitoring')
-const params=computed(()=>({...props.config,timeout:180000}))
+const api = computed(() => monitoringApi(brand.value, props.config))
 const isDiagnosis=computed(()=>props.kind==='diagnosis')
 const selectedBrand=computed(()=>brands.value.find(item=>String(item.id)===brand.value))
 const summary=computed(()=>detail.value?.metricsSnapshot ? JSON.parse(detail.value.metricsSnapshot) : [])
@@ -66,7 +65,7 @@ async function run(action) {
 async function load(resetOptions=false){
   if(!brand.value) return
   if(resetOptions){
-    const [diagnosis, availability] = await fetchOptions(brand.value, props.config)
+    const [diagnosis, availability] = await api.value.options()
     options.value=diagnosis.data
     realChannels.value=availability.data
     platformIds.value=[]
@@ -74,18 +73,18 @@ async function load(resetOptions=false){
     sameQuestionsBatch.value=''
   }
   const data=await Promise.all([
-    request.get(base.value+'/plans',props.config),
-    request.get(base.value+'/trends',props.config),
+    api.value.plans(),
+    api.value.trends(),
     loadReports(),
   ])
   plans.value=data[0].data
   trends.value=data[1].data
 }
 function loadReports(number = reportPage.value) {
-  return reportList.load(base.value + '/reports/page', props.config, { monitoring: !isDiagnosis.value }, number)
+  return reportList.load(api.value.reportPage, props.config, { monitoring: !isDiagnosis.value }, number)
 }
 async function open(id){
-  const data=await fetchReport(brand.value, id, props.config)
+  const data=await api.value.report(id)
   detail.value=data[0].data
   evidence.value=data[1].data
   gaps.value=data[2].data
@@ -114,11 +113,11 @@ function selectBrand(value){
 }
 function diagnose(){
   run(async()=>{
-    const response=await request.post(base.value+'/diagnoses',{
+    const response=await api.value.diagnose({
       platformIds:platformIds.value,
       questionLimit:options.value.mode==='API' && !sameQuestionsBatch.value ? questionLimit.value : null,
       webBatchId:sameQuestionsBatch.value || null,
-    },params.value)
+    })
     await load()
     await open(response.data.reportId)
   })
@@ -128,20 +127,20 @@ function startPlan(reportId){
 }
 function savePlan(){
   run(async()=>{
-    await request.post(base.value+'/plans',form.value,props.config)
+    await api.value.createPlan(form.value)
     form.value=null
     await load()
   })
 }
 function toggle(plan){
   run(async()=>{
-    await request.patch(base.value+'/plans/'+plan.id+'/status',{status:plan.status==='ACTIVE'?'PAUSED':'ACTIVE'},props.config)
+    await api.value.changeStatus(plan.id, plan.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE')
     await load()
   })
 }
 function runPlan(plan){
   run(async()=>{
-    const result=await request.post(base.value+'/plans/'+plan.id+'/runs',{},params.value)
+    const result=await api.value.runPlan(plan.id)
     await load()
     await open(result.data.reportId)
   })
@@ -153,12 +152,12 @@ function recordGap(row){
 
 function saveGap(){
   run(async()=>{
-    await request.post(base.value+'/reports/'+detail.value.id+'/gaps',gapForm.value,props.config)
+    await api.value.addGap(detail.value.id, gapForm.value)
     await open(detail.value.id)
   })
 }
 onMounted(()=>run(async()=>{
-  brands.value=(await request.get('/brands',props.config)).data
+  brands.value=(await listBrands(props.config)).data
   brand.value=String(brands.value.find(b=>b.status==='ACTIVE')?.id ?? '')
   await load(true)
 }))

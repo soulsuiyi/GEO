@@ -2,9 +2,8 @@ package com.geomonitor.config;
 
 import java.time.Clock;
 import java.util.Base64;
-import javax.crypto.spec.SecretKeySpec;
-import jakarta.servlet.DispatcherType;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +23,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import javax.crypto.spec.SecretKeySpec;
 
 @Configuration
 @Profile("mysql")

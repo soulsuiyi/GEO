@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-import com.geomonitor.service.TenantService;
+import com.geomonitor.tenant.service.TenantService;
 
 @Configuration
 @Profile("mysql")

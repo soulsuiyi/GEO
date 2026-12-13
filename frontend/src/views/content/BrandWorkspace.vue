@@ -1,4 +1,5 @@
 <script setup>
+import { listBrands } from '../../api/brands.js'
 import BrandSelect from '../../components/BrandSelect.vue'
 import FactEditor from '../knowledge/FactEditor.vue'
 import QuestionEditor from '../question/QuestionEditor.vue'
@@ -6,7 +7,7 @@ import { toBeijingInput } from '../../beijingTime.js'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { ElButton, ElTag, ElOption } from 'element-plus'
-import { request } from '../../api/request.js'
+import { contentApi } from '../../api/content.js'
 import { useListPage } from '../../api/listPage.js'
 import ListPagination from '../../components/ListPagination.vue'
 
@@ -27,7 +28,7 @@ const error = ref('')
 const canEdit = computed(() => ['ENTERPRISE_ADMIN', 'OPERATOR'].includes(props.role))
 const canReview = computed(() => ['ENTERPRISE_ADMIN', 'REVIEWER'].includes(props.role))
 const isKnowledge = computed(() => props.kind === 'knowledge')
-const base = computed(() => '/brands/' + brandId.value + (isKnowledge.value ? '/knowledge' : '/questions'))
+const api = computed(() => contentApi(brandId.value, isKnowledge.value, props.config))
 const labels = { DRAFT:'草稿', PENDING:'待审核', APPROVED:'已通过', REJECTED:'已驳回', ACTIVE:'已启用', DISABLED:'已停用' }
 const categories = { BRAND:'品牌认知', PRODUCT:'产品咨询', PURCHASE:'购买决策', CORRECTION:'纠错' }
 const perspectives = { DECIDER:'决策者', USER:'使用者', COMPARER:'对比者' }
@@ -50,7 +51,7 @@ async function run(operation) {
 async function load(number = currentPage.value) {
   if (!brandId.value) return
   const params = isKnowledge.value ? { overview: page.value === 'overview' } : filters.value
-  await list.load(base.value + '/page', props.config, params, number)
+  await list.load(api.value.page, props.config, params, number)
 }
 
 function selectView(value) {
@@ -82,9 +83,9 @@ function saveFact() {
   run(async() => {
     const {mode,row,data:raw}=editor.value
     const data={...raw,effectiveAt:raw.effectiveAt || null, expiresAt:raw.expiresAt || null}
-    if (mode==='new') await request.post(base.value,data,props.config)
-    if (mode==='revise') await request.post(base.value+'/'+row.id+'/revisions',data,props.config)
-    if (mode==='submit') await request.post(base.value+'/'+row.id+'/revisions/'+row.revisionId+'/submit',data,props.config)
+    if (mode==='new') await api.value.create(data)
+    if (mode==='revise') await api.value.revise(row.id, data)
+    if (mode==='submit') await api.value.submit(row, data)
     editor.value=null
     await load()
   })
@@ -93,8 +94,8 @@ function saveFact() {
 function loadHistory(row) {
   run(async() => {
     const [versions,reviews]=await Promise.all([
-      request.get(base.value+'/'+row.id+'/revisions',props.config),
-      request.get(base.value+'/'+row.id+'/reviews',props.config),
+      api.value.revisions(row.id),
+      api.value.reviews(row.id),
     ])
     history.value={versions:versions.data,reviews:reviews.data}
   })
@@ -108,7 +109,7 @@ function review(row) {
 function saveReview() {
   run(async() => {
     const {row,decision,reason}=reviewing.value
-    await request.post(base.value+'/'+row.id+'/revisions/'+row.revisionId+'/review',{decision,reason},props.config)
+    await api.value.review(row, { decision, reason })
     reviewing.value=null
     await load()
   })
@@ -117,8 +118,8 @@ function saveReview() {
 function editQuestion(row) {
   run(async() => {
     const [options,selected] = await Promise.all([
-      request.get('/brands/'+brandId.value+'/knowledge/overview',props.config),
-      row ? request.get(base.value+'/'+row.id+'/facts',props.config) : Promise.resolve({data:[]}),
+      api.value.overview(),
+      row ? api.value.facts(row.id) : Promise.resolve({data:[]}),
     ])
     facts.value=options.data
     editor.value={row, data: {
@@ -133,8 +134,8 @@ function editQuestion(row) {
 function saveQuestion() {
   run(async() => {
     const {row,data}=editor.value
-    if (row) await request.put(base.value+'/'+row.id,data,props.config)
-    else await request.post(base.value,data,props.config)
+    if (row) await api.value.updateQuestion(row.id, data)
+    else await api.value.create(data)
     editor.value=null
     await load()
   })
@@ -142,14 +143,14 @@ function saveQuestion() {
 
 function questionStatus(row, status) {
   run(async() => {
-    await request.patch(base.value+'/'+row.id+'/status',{status},props.config)
+    await api.value.changeStatus(row.id, status)
     await load()
   })
 }
 
 function showCandidates() {
   run(async () => {
-    candidates.value = (await request.post(base.value+'/candidates',{},props.config)).data
+    candidates.value = (await api.value.candidates()).data
   })
 }
 
@@ -159,13 +160,9 @@ function useCandidate(candidate) {
   candidates.value = []
 }
 
-function spreadsheetUrl() {
-  return '/brands/'+brandId.value+'/spreadsheets/'+(isKnowledge.value ? 'knowledge' : 'questions')
-}
-
 function downloadSheet() {
   run(async () => {
-    const response=await request.get(spreadsheetUrl(),{...props.config,responseType:'blob'})
+    const response=await api.value.download()
     const url=URL.createObjectURL(response.data)
     const link=document.createElement('a')
     link.href=url
@@ -182,7 +179,7 @@ function importSheet(event) {
   run(async()=>{
     const formData=new FormData()
     formData.append('file',file)
-    importSummary.value=(await request.post(spreadsheetUrl(),formData,props.config)).data
+    importSummary.value=(await api.value.upload(formData)).data
     if (isKnowledge.value) page.value='facts'
     await load(1)
   })
@@ -190,7 +187,7 @@ function importSheet(event) {
 
 watch(() => props.kind, () => {
   run(async() => {
-    allBrands.value=(await request.get('/brands',props.config)).data
+    allBrands.value=(await listBrands(props.config)).data
     brandId.value=String(allBrands.value.find(brand=>brand.status==='ACTIVE')?.id ?? '')
     page.value=isKnowledge.value ? 'overview' : 'questions'
     await load()
