@@ -13,7 +13,12 @@ public interface PlatformClient {
     default String adapterCode() { return platformCode() + "_API"; }
 
     /** 渠道未覆盖密钥或超时时，分别沿用服务端配置。 */
-    Response collect(String question, String channelKey, Integer timeoutMs);
+    default Response collect(String question, String channelKey, Integer timeoutMs) {
+        return collect(question, channelKey, timeoutMs, null);
+    }
+
+    /** 核验可独立指定模型，采集传 null 继续使用原有配置。 */
+    Response collect(String question, String channelKey, Integer timeoutMs, String modelOverride);
 
     default Response collect(String question) {
         return collect(question, null, null);

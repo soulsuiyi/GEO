@@ -48,13 +48,16 @@ final class ChatCompletionsTransport {
      * @param defaultModel 适配器提供的默认模型名
      * @param question 发送给模型的题目正文
      * @param channelKey 渠道配置密钥，未存配置时为空引用
+     * @param channelTimeoutMs 当前调用的超时毫秒数，留空继承服务端配置
+     * @param modelOverride 核验指定的模型名称，留空使用采集模型
      * @return 回答及供应商返回的引用，或标准化的失败编码
      */
-    Response collect(String prefix, String defaultEndpoint, String defaultModel, String question, String channelKey, Integer channelTimeoutMs) {
+    Response collect(String prefix, String defaultEndpoint, String defaultModel, String question, String channelKey, Integer channelTimeoutMs,
+                     String modelOverride) {
         String key = channelKey == null ? environment.getProperty(prefix + "_API_KEY", "").strip() : channelKey;
         if (key.isEmpty()) return Response.failed("API_KEY_MISSING");
         String endpoint = environment.getProperty(prefix + "_API_ENDPOINT", defaultEndpoint);
-        String model = environment.getProperty(prefix + "_MODEL", defaultModel);
+        String model = modelOverride != null ? modelOverride : environment.getProperty(prefix + "_MODEL", defaultModel);
         try {
             URI uri = URI.create(endpoint);
             // 本地接口替身可用 HTTP，其他端点要求 HTTPS。

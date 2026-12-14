@@ -78,13 +78,28 @@ public class ChannelApiKeyService {
         if (saved.isEmpty()) return null;
         var key = saved.get();
         if (key.encryptedKey() == null || !key.adapterCode().equals(adapter)) return "";
+        return decrypt(channel,adapter,key.encryptedKey());
+    }
+
+    // 不同用途采用不同的 GCM 附加认证数据，避免密文跨用途或跨渠道复用。
+    byte[] encryptReview(long channel, String adapter, String value) {
+        if (master == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"请配置加密主密钥");
+        if (!value.matches("[!-~]{1,1024}")) throw BusinessErrors.badRequest("核验密钥格式无效");
+        return encrypt(channel,"REVIEW:"+adapter,value);
+    }
+
+    String decryptReview(long channel, String adapter, byte[] encrypted) {
+        return decrypt(channel,"REVIEW:"+adapter,encrypted);
+    }
+
+    private String decrypt(long channel, String adapter, byte[] encrypted) {
         if (master == null) throw unavailable();
         try {
-            var data = ByteBuffer.wrap(key.encryptedKey());
+            var data = ByteBuffer.wrap(encrypted);
             var nonce = new byte[NONCE_BYTES];
             data.get(nonce);
             return new String(cipher(Cipher.DECRYPT_MODE,nonce,channel,adapter)
-                    .doFinal(key.encryptedKey(),NONCE_BYTES,data.remaining()),StandardCharsets.UTF_8);
+                    .doFinal(encrypted,NONCE_BYTES,data.remaining()),StandardCharsets.UTF_8);
         } catch (GeneralSecurityException | RuntimeException failure) {
             throw unavailable();
         }

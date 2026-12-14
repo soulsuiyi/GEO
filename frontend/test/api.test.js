@@ -76,3 +76,12 @@ test('模型建议走独立接口，不提交人工核验', async () => {
   assert.equal(data.url, '/brands/3/monitoring/reports/7/results/9/suggestion')
   assert.equal(data.method, 'post')
 })
+
+test('平台核验模型使用独立资源和停用操作', async () => {
+  const api = platformApi(config)
+  const path = '/platform/collection/review-model'
+  assert.equal((await api.reviewModel()).data.url, path)
+  assert.equal((await api.saveReviewModel({})).data.method, 'put')
+  assert.equal((await api.disableReviewModel()).data.url, path + '/disable')
+  assert.equal((await api.resetReviewModel()).data.method, 'delete')
+})

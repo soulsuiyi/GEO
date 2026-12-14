@@ -97,6 +97,7 @@ public class AsyncBatchSmoke {
                 "--GEO_REAL_API_ENABLED=true","--GEO_SIMULATION_ENABLED=false","--geo.api.dispatch-ms=40",
                 "--GEO_API_PLATFORM_CONCURRENCY=2","--GEO_API_DEEPSEEK_CONCURRENCY=2","--GEO_API_PLATFORM_INTERVAL_MS=20","--GEO_API_RETRIES=1",
                 "--geo.redis-streams.key=geo:test:" + UUID.randomUUID(),
+                "--GEO_CHANNEL_KEY_MASTER="+java.util.Base64.getEncoder().encodeToString(new byte[32]),
                 "--GEO_REVIEW_BRAND_1_1=Test","--GEO_REVIEW_ENABLED=true","--GEO_REVIEW_MODEL=fixture","--GEO_REVIEW_API_KEY=fixture",
                 "--GEO_REVIEW_API_ENDPOINT="+endpoint+"/analyze",
                 "--DEEPSEEK_API_ENDPOINT=" + endpoint + "/deep","--DASHSCOPE_API_ENDPOINT=" + endpoint + "/qwen",
@@ -148,6 +149,40 @@ public class AsyncBatchSmoke {
         var channel = db.sql("SELECT platform_id,id FROM platform_channel WHERE adapter_code='DEEPSEEK_API'")
                 .query().singleRow();
         String path = platforms + "/" + channel.get("platform_id") + "/channels/" + channel.get("id");
+        String modelPath = "/platform/collection/review-model";
+        var model = new java.util.HashMap<String,Object>();
+        model.put("platformId",channel.get("platform_id"));
+        model.put("channelId",channel.get("id"));
+        model.put("modelName","fixture-model");
+        model.put("enabled",true);
+        model.put("timeoutMs",15000);
+        model.put("useChannelKey",true);
+        call("GET",modelPath,token,null,403);
+        call("PUT",modelPath,token,model,403);
+        call("PUT",modelPath,admin,model,409);
+        model.put("useChannelKey",false);
+        model.put("key","isolated-secret");
+        model.put("timeoutMs",15001);
+        call("PUT",modelPath,admin,model,400);
+        model.put("timeoutMs",12000);
+        call("PUT",modelPath,admin,model,204);
+        model.remove("key");
+        call("PUT",modelPath,admin,model,204);
+        var state = call("GET",modelPath,admin,null,200);
+        check(state.path("ready").asBoolean() && !state.toString().contains("isolated-secret")
+                && state.get("timeoutMs").asInt()==12000 && state.path("hasKey").asBoolean(),"independent key");
+        call("POST",modelPath+"/disable",admin,null,204);
+        check(!call("GET",modelPath,admin,null,200).path("ready").asBoolean(),"no fallback after disabling");
+        call("PUT",path+"/api-key",admin,Map.of("key","fixture"),204);
+        model.put("useChannelKey",true);
+        call("PUT",modelPath,admin,model,204);
+        check(call("GET",modelPath,admin,null,200).path("ready").asBoolean(),"shared key");
+        call("DELETE",path+"/api-key",admin,null,204);
+        check(!call("GET",modelPath,admin,null,200).path("ready").asBoolean(),"revoked channel");
+        call("PUT",path+"/api-key",admin,Map.of("key","fixture"),204);
+        call("DELETE",modelPath,admin,null,204);
+        check(!call("GET",modelPath,admin,null,200).path("configured").asBoolean(),"reset");
+        System.out.println("MODEL_CONFIG_OK");
         var settings = new java.util.HashMap<String,Integer>(Map.of("apiTimeoutMs",15000,"apiConcurrency",1,
                 "apiIntervalMs",0,"apiRetries",1));
         var config = Map.of("code","API","adapterCode","DEEPSEEK_API","enabled",true,"displayOrder",10,"apiSettings",settings);

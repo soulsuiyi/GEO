@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElOption, ElTag } from 'element-plus'
 import { platformApi } from '../../api/platform.js'
 import { channelLabel } from '../../collectionChannels.js'
+import ReviewModelPanel from './ReviewModelPanel.vue'
 import WorkspaceSelect from '../../components/WorkspaceSelect.vue'
 
 const props = defineProps({ config: Object })
@@ -13,6 +14,7 @@ const activeId = ref(null)
 const platformForm = ref(null)
 const channelForm = ref(null)
 const keyForm = ref(null)
+const modelPanel = ref(null)
 const busy = ref(false)
 const error = ref('')
 const active = computed(() => platforms.value.find(platform => platform.id === activeId.value))
@@ -95,6 +97,7 @@ function updateKey(clear = false) {
     try {
       if (clear) await api.clearKey(entry.path)
       else await api.saveKey(entry.path, entry.value)
+      await modelPanel.value?.refresh()
       entry.status = clear ? 'CLEARED' : 'CONFIGURED'
       entry.confirmClear = false
     } finally {
@@ -142,6 +145,7 @@ onMounted(() => run(async () => {
     <ElButton type="primary" :disabled="busy" @click="editPlatform()">新增平台</ElButton>
   </header>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <ReviewModelPanel ref="modelPanel" :api="api" :platforms="platforms" />
   <div class="table-wrap">
     <table>
       <thead><tr><th>平台</th><th>编码</th><th>顺序</th><th>状态</th><th>操作</th></tr></thead>
