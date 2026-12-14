@@ -16,6 +16,7 @@ import CitationEvidenceList from '../../components/CitationEvidenceList.vue'
 import DeviceCaptureWorkspace from '../collection/DeviceCaptureWorkspace.vue'
 import ManualCaptureWorkspace from '../collection/ManualCaptureWorkspace.vue'
 import ReportAnalysis from '../report/ReportAnalysis.vue'
+import AutoReviewControl from './AutoReviewControl.vue'
 import ReportSummary from '../report/ReportSummary.vue'
 
 const props=defineProps({kind:String,role:String,config:Object})
@@ -192,6 +193,8 @@ onMounted(()=>run(async()=>{
         <ElTag v-if="options.mode==='SIMULATED'" type="warning">模拟采集</ElTag>
         <ElTag v-else-if="options.mode==='API'" type="success">真实 API 采集</ElTag>
         <ElTag v-else type="info">采集未启用</ElTag>
+        <AutoReviewControl v-if="role === 'ENTERPRISE_ADMIN' && options.mode === 'API'"
+          :key="brand" :api="api" :brand-name="selectedBrand?.name" />
         <ElButton v-if="writer && !isDiagnosis" type="primary" :disabled="busy || !options.platforms.length" @click="startPlan(null)">创建监控计划</ElButton>
       </div>
       <DiagnosisForm v-if="writer && isDiagnosis && options.platforms.length" :busy="busy" :options="options"

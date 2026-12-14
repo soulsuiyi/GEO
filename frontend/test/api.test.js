@@ -85,3 +85,12 @@ test('平台核验模型使用独立资源和停用操作', async () => {
   assert.equal((await api.disableReviewModel()).data.url, path + '/disable')
   assert.equal((await api.resetReviewModel()).data.method, 'delete')
 })
+
+test('自动分析授权仅针对当前品牌', async () => {
+  const api = monitoringApi(17, config)
+  const path = '/brands/17/monitoring/auto-review'
+  assert.equal((await api.autoReview()).data.url, path)
+  const { data } = await api.setAutoReview(true)
+  assert.equal(data.url, path)
+  assert.equal(data.method, 'put')
+})

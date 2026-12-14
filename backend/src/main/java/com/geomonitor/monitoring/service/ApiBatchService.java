@@ -28,6 +28,7 @@ import com.geomonitor.common.constants.BusinessTime;
 import com.geomonitor.common.exception.BusinessErrors;
 import com.geomonitor.monitoring.dto.RunResponse;
 import com.geomonitor.monitoring.repository.ApiTaskRepository;
+import com.geomonitor.report.repository.AutoReviewRepository;
 import com.geomonitor.monitoring.repository.MonitoringRepository;
 import com.geomonitor.monitoring.repository.projection.ApiBatchProgress;
 import com.geomonitor.monitoring.repository.projection.ApiChannelCount;
@@ -44,6 +45,7 @@ import com.geomonitor.tenant.repository.TenantRepository;
 public class ApiBatchService {
     private final ApiTaskRepository tasks;
     private final MonitoringRepository monitoring;
+    private final AutoReviewRepository reviews;
     private final ApiCollectionStrategy api;
     private final BrandAccessService brands;
     private final TenantRepository tenants;
@@ -53,12 +55,13 @@ public class ApiBatchService {
     private final int concurrency;
     private final int intervalMs;
 
-    public ApiBatchService(ApiTaskRepository tasks, MonitoringRepository monitoring, ApiCollectionStrategy api,
+    public ApiBatchService(AutoReviewRepository reviews, ApiTaskRepository tasks, MonitoringRepository monitoring, ApiCollectionStrategy api,
                            BrandAccessService brands, TenantRepository tenants, ObjectMapper json,
                            PlatformTransactionManager manager, Environment environment,
                            @Value("${GEO_API_PLATFORM_CONCURRENCY:2}") int concurrency,
                            @Value("${GEO_API_PLATFORM_INTERVAL_MS:500}") int intervalMs) {
         this.environment = environment;
+        this.reviews = reviews;
         this.tasks = tasks;
         this.monitoring = monitoring;
         this.api = api;
@@ -219,8 +222,10 @@ public class ApiBatchService {
         }).toList();
         var end = now();
         tasks.terminal(task.batchId(), success == 0 ? "FAILED" : success == total ? "SUCCEEDED" : "PARTIAL", end);
-        monitoring.insertReport(task.enterpriseId(), task.brandId(), task.actor(), task.batchId(), task.windowStart(),
+        long report = monitoring.insertReport(task.enterpriseId(), task.brandId(), task.actor(), task.batchId(), task.windowStart(),
                 end, api.ruleVersion(), task.platformSnapshot(), write(summary));
+        // 同事务登记异步任务，提交后工作线程才可见；这里不调用模型。
+        if (success > 0) reviews.enqueue(task.enterpriseId(),task.brandId(),report);
     }
 
     private int limit(String key, int defaultValue) {

@@ -1,8 +1,10 @@
 package com.geomonitor.collection.strategy;
 
+import com.geomonitor.common.constants.ModelFailureCodes;
+
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -27,8 +29,7 @@ import static com.geomonitor.common.constants.MonitoringConstants.API_RULE_VERSI
 public final class ApiCollectionStrategy implements CollectionStrategy {
     /** 单次用户提交上限，后台按平台和题目拆分。 */
     private static final int MAX_QUESTIONS = 100;
-    private static final Set<String> RETRYABLE = Set.of("API_TIMEOUT", "API_NETWORK_ERROR", "API_HTTP_408",
-            "API_HTTP_429", "API_HTTP_500", "API_HTTP_502", "API_HTTP_503", "API_HTTP_504");
+
     private final Map<String, PlatformClient> clients;
     private final ChannelApiKeyService keys;
     private final boolean enabled;
@@ -80,7 +81,7 @@ public final class ApiCollectionStrategy implements CollectionStrategy {
     }
 
     public boolean retryable(String failure, int attempt, Integer channelRetries) {
-        return failure != null && attempt <= (channelRetries == null ? retries : channelRetries) && (RETRYABLE.contains(failure) || "LEASE_EXPIRED".equals(failure));
+        return failure != null && attempt <= (channelRetries == null ? retries : channelRetries) && (ModelFailureCodes.RETRYABLE.contains(failure) || "LEASE_EXPIRED".equals(failure));
     }
 
     @Override

@@ -95,7 +95,7 @@ public class SuggestionEngine {
                             "snippet",s.snippet()==null ? "" : s.snippet())).toList()));
             if (prompt.length()>60000) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,"核验材料过长");
             var response = client.analyze(prompt);
-            if (response.failure()!=null) throw invalid();
+            if (response.failure()!=null) throw new ReviewProviderException(response.failure(),response.retryAfterSeconds());
             var root = json.readTree(response.answer());
             if (root==null || !root.path("mentioned").isBoolean() || !root.path("recommended").isBoolean()) throw invalid();
             boolean mention = root.get("mentioned").booleanValue();

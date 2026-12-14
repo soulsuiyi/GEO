@@ -7,6 +7,8 @@ export function monitoringApi(brand, config) {
   const reports = base + '/reports'
   const execution = { ...config, timeout: 180000 }
   return {
+    autoReview: () => request.get(base + '/auto-review', config),
+    setAutoReview: enabled => request.put(base + '/auto-review', { enabled }, config),
     reportPage: reports + '/page',
     batches: monitoring => request.get(base + '/api-batches', { ...config, params: { monitoring } }),
     control: (batch, action) => request.post(base + '/api-batches/' + batch + '/' + action, {}, config),

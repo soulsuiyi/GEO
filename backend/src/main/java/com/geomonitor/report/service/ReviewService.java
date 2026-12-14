@@ -29,6 +29,8 @@ import com.geomonitor.report.dto.AnalysisResponse.*;
 import com.geomonitor.report.dto.AnalysisResponse;
 import com.geomonitor.report.dto.ReviewRequest;
 import com.geomonitor.report.dto.ReviewSuggestion;
+import com.geomonitor.report.entity.AutoReviewTask;
+import com.geomonitor.report.repository.AutoReviewRepository;
 import com.geomonitor.report.repository.DraftRepository;
 import com.geomonitor.report.repository.ReportRepository;
 import com.geomonitor.report.repository.ReviewRepository;
@@ -49,12 +51,14 @@ public class ReviewService {
     private final BrandAccessService brands;
     private final ObjectMapper json;
     private final SuggestionEngine engine;
+    private final AutoReviewRepository jobs;
     private final DraftRepository drafts;
     private final TransactionTemplate transaction;
 
     public ReviewService(ReportService reports, ReportRepository evidence, ReviewRepository repository,
                          BrandAccessService brands, ObjectMapper json, SuggestionEngine engine,
-                         DraftRepository drafts, PlatformTransactionManager manager) {
+                         DraftRepository drafts, AutoReviewRepository jobs, PlatformTransactionManager manager) {
+        this.jobs = jobs;
         this.engine = engine;
         this.drafts = drafts;
         this.transaction = new TransactionTemplate(manager);
@@ -129,9 +133,14 @@ public class ReviewService {
 
     /** 一次请求分析一条原文。前后两次校验权限和判定，调用期间不持有事务。 */
     public void suggest(Viewer actor,long brand,long reportId,long result) {
+        suggest(actor,brand,reportId,result,null);
+    }
+
+    void suggest(Viewer actor,long brand,long reportId,long result,AutoReviewTask job) {
         String request = UUID.randomUUID().toString();
         var task = transaction.execute(status -> {
             var row = unreviewed(actor,brand,reportId,result);
+            if (job!=null && !jobs.valid(job)) throw BusinessErrors.conflict("自动核验授权或租约已失效");
             if (!drafts.reserve(actor.enterpriseId(),brand,result,request,actor.userId())) {
                 throw BusinessErrors.conflict("已分析或正在分析");
             }
@@ -146,9 +155,12 @@ public class ReviewService {
             String value = json.writeValueAsString(suggestion);
             transaction.executeWithoutResult(status -> {
                 unreviewed(actor,brand,reportId,result);
+                if (job!=null && !jobs.valid(job)) throw BusinessErrors.conflict("自动核验授权或租约已失效");
                 if (!drafts.complete(actor.enterpriseId(),brand,result,request,value)) {
                     throw BusinessErrors.conflict("分析请求已过期");
                 }
+                // 建议与任务一起提交，避免写入成功后因进程退出再次调用模型。
+                if (job!=null) jobs.finish(job,"SUCCEEDED",null,0);
             });
         } catch (JsonProcessingException error) {
             throw BusinessErrors.conflict("无法保存建议");

@@ -26,6 +26,9 @@ public class AsyncBatchSmoke {
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static String root;
     private static volatile boolean rejectDeep;
+    private static final AtomicInteger autoCalls = new AtomicInteger();
+    private static volatile int autoStatus;
+    private static volatile boolean holdAuto;
     private static final AtomicInteger pending = new AtomicInteger();
 
     private static JsonNode call(String verb, String path, String token, Object data, int expected) throws Exception {
@@ -62,11 +65,21 @@ public class AsyncBatchSmoke {
         server.createContext("/analyze", exchange -> {
             try (exchange) {
                 exchange.getRequestBody().readAllBytes();
+                if (rejectDeep) {
+                    int call = autoCalls.incrementAndGet();
+                    while (holdAuto) {
+                        try { Thread.sleep(50); } catch (InterruptedException stop) { return; }
+                    }
+                    if (call==1 || autoStatus!=0) {
+                        exchange.sendResponseHeaders(call==1 ? 503 : autoStatus,-1);
+                        return;
+                    }
+                }
                 var hit = Map.of("verdict","VALID","excerpt","local response");
                 var draft = Map.of("mentioned",true,"recommended",false,
                         "excerpt",analyses.incrementAndGet()==1 ? "invented" : "Test",
                         "facts",Map.of("1",Map.of("verdict","CORRECT","excerpt","local response")),
-                        "citations",Map.of("1",hit,"2",hit));
+                        "citations",rejectDeep ? Map.of() : Map.of("1",hit,"2",hit));
                 var body = JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("message",
                         Map.of("content",JSON.writeValueAsString(draft))))));
                 exchange.sendResponseHeaders(200,body.length);
@@ -230,6 +243,13 @@ public class AsyncBatchSmoke {
         var detail = call("GET",base+"/reports/"+report,token,null,200);
         check(JSON.readTree(detail.get("metricsSnapshot").asText()).size()==2,"platform aggregation");
         verifyReview(db,base,report,revision,token,outside,other);
+        String toggle = base+"/auto-review";
+        check(!call("GET",toggle,token,null,200).get("enabled").asBoolean(),"default off");
+        check(db.sql("SELECT COUNT(*) FROM auto_review_task").query(Integer.class).single()==0,"no historical jobs");
+        call("PUT",toggle,login("reviewtester"),Map.of("enabled",true),403);
+        call("PUT",toggle,outside,Map.of("enabled",true),404);
+        call("PUT",toggle,token,Map.of("enabled",true),204);
+        check(!call("GET","/brands/"+other+"/monitoring/auto-review",token,null,200).get("enabled").asBoolean(),"brand isolation");
         rejectDeep = true;
         long partial = call("POST",base+"/diagnoses",token,Map.of("questionLimit",1,"platformIds",ids),201)
                 .get("batchId").asLong();
@@ -246,6 +266,39 @@ public class AsyncBatchSmoke {
         check(failure.get("retryCount").asInt()==1 && failure.get("attempts").size()==2
                 && failure.get("attempts").get(1).get("durationMs").asInt()>0
                 && failure.get("question").asText().startsWith("fixture"), "failure details");
+        String taskPath = base+"/reports/"+done.get("reportId").asLong()+"/auto-reviews";
+        call("GET",taskPath,outside,null,404);
+        var success = awaitAuto(taskPath,token,"SUCCEEDED");
+        check(success.get("retryCount").asInt()==1 && autoCalls.get()==2,"automatic retry");
+        check(db.sql("SELECT COUNT(*) FROM auto_review_task").query(Integer.class).single()==1,"failed answers excluded");
+        check(call("GET",base+"/reports/"+done.get("reportId").asLong()+"/analysis",token,null,200)
+                .get("reviews").get(0).path("suggestion").path("model").asText().equals("fixture"),"model draft");
+        autoStatus = 401;
+        String unauthorized = singleRun(base,token,ids);
+        check(awaitAuto(unauthorized,token,"FAILED").get("attempts").asInt()==1,"permanent error");
+        autoStatus = 0;
+        // 模拟领取任务后进程退出，租约过期后应能继续处理同一回答。
+        check(db.sql("""
+                UPDATE auto_review_task SET status='RUNNING', lease_id='expired-test', due_at=NOW(6)-INTERVAL 1 SECOND
+                WHERE status='FAILED' AND attempts=1
+                """).update()==1,"simulate expired auto lease");
+        check(awaitAuto(unauthorized,token,"SUCCEEDED").get("attempts").asInt()==2,"expired auto lease");
+        autoStatus = 503;
+        String exhausted = singleRun(base,token,ids);
+        check(awaitAuto(exhausted,token,"FAILED").get("attempts").asInt()==3,"retry budget");
+        autoStatus = 0;
+        holdAuto = true;
+        try {
+            String stopped = singleRun(base,token,ids);
+            var active = awaitAuto(stopped,token,"RUNNING");
+            call("PUT",toggle,token,Map.of("enabled",false),204);
+            holdAuto = false;
+            awaitAuto(stopped,token,"SKIPPED");
+            Thread.sleep(400);
+            check(db.sql("SELECT COUNT(*) FROM result_ai_draft WHERE result_id=? AND suggestion IS NOT NULL")
+                    .param(active.get("resultId").asLong()).query(Integer.class).single()==0,"late AI blocked");
+        } finally { holdAuto = false; }
+        System.out.println("AUTO_REVIEW_OK");
         long plan = call("POST",base+"/plans",token,Map.of("sourceReportId",report,"intervalDays",1,"name","test"),201)
                 .get("id").asLong();
         String run = base+"/plans/"+plan+"/runs";
@@ -260,6 +313,26 @@ public class AsyncBatchSmoke {
 
         var cancelled = call("GET",jobs+"?monitoring=true",token,null,200).get(0);
         check(cancelled.path("status").asText().equals("CANCELLED") && cancelled.path("reportId").asLong()==0,"cancel");
+    }
+
+    private static String singleRun(String base,String token,List<Long> ids) throws Exception {
+        long id=call("POST",base+"/diagnoses",token,Map.of("questionLimit",1,"platformIds",ids),201).get("batchId").asLong();
+        for (int i=0;i<120;i++) {
+            Thread.sleep(150);
+            long report=call("GET",base+"/api-batches?batchId="+id,token,null,200).get(0).path("reportId").asLong();
+            if (report>0) return base+"/reports/"+report+"/auto-reviews";
+        }
+        throw new AssertionError("missing report");
+    }
+
+    private static JsonNode awaitAuto(String path,String token,String status) throws Exception {
+        JsonNode tasks=null;
+        for (int i=0;i<100;i++) {
+            tasks=call("GET",path,token,null,200);
+            if (tasks.size()==1 && status.equals(tasks.get(0).path("status").asText())) return tasks.get(0);
+            Thread.sleep(150);
+        }
+        throw new AssertionError("expected "+status+" got "+tasks);
     }
 
     private static void verifyReview(JdbcClient db,String base,long report,long revision,String token,
