@@ -12,12 +12,11 @@ public interface PlatformClient {
     /** 稳定实现编码，保存到渠道配置和新建任务。 */
     default String adapterCode() { return platformCode() + "_API"; }
 
-    /** 适配器只接收问题正文，并把供应商响应转换为统一结果。 */
-    Response collect(String question);
+    /** 渠道未覆盖密钥或超时时，分别沿用服务端配置。 */
+    Response collect(String question, String channelKey, Integer timeoutMs);
 
-    /** 可覆盖渠道密钥，null 时沿用提供者的环境配置。 */
-    default Response collect(String question, String channelKey) {
-        return channelKey == null ? collect(question) : Response.failed("API_CONFIGURATION_INVALID");
+    default Response collect(String question) {
+        return collect(question, null, null);
     }
 
     /**

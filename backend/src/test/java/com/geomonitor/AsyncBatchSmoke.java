@@ -80,7 +80,7 @@ public class AsyncBatchSmoke {
                 "--spring.profiles.active=mysql","--spring.datasource.url=" + url,
                 "--GEO_BOOTSTRAP_ADMIN_LOGIN=fixture","--GEO_BOOTSTRAP_ADMIN_PASSWORD=" + PASSWORD,
                 "--GEO_REAL_API_ENABLED=true","--GEO_SIMULATION_ENABLED=false","--geo.api.dispatch-ms=40",
-                "--GEO_API_PLATFORM_CONCURRENCY=2","--GEO_API_DEEPSEEK_CONCURRENCY=1","--GEO_API_PLATFORM_INTERVAL_MS=20","--GEO_API_RETRIES=1",
+                "--GEO_API_PLATFORM_CONCURRENCY=2","--GEO_API_DEEPSEEK_CONCURRENCY=2","--GEO_API_PLATFORM_INTERVAL_MS=20","--GEO_API_RETRIES=1",
                 "--geo.redis-streams.key=geo:test:" + UUID.randomUUID(),
                 "--DEEPSEEK_API_ENDPOINT=" + endpoint + "/deep","--DASHSCOPE_API_ENDPOINT=" + endpoint + "/qwen",
                 "--DEEPSEEK_API_KEY=fixture","--DASHSCOPE_API_KEY=fixture")) {
@@ -118,6 +118,25 @@ public class AsyncBatchSmoke {
                 CROSS JOIN JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(n INT PATH '$')) y WHERE b.id=?
                 """).param(brand).update();
         var ids = db.sql("SELECT id FROM platform WHERE code IN ('DEEPSEEK','QWEN')").query(Long.class).list();
+        String platforms = "/platform/collection/platforms";
+        var channel = db.sql("SELECT platform_id,id FROM platform_channel WHERE adapter_code='DEEPSEEK_API'")
+                .query().singleRow();
+        String path = platforms + "/" + channel.get("platform_id") + "/channels/" + channel.get("id");
+        var settings = new java.util.HashMap<String,Integer>(Map.of("apiTimeoutMs",15000,"apiConcurrency",1,
+                "apiIntervalMs",0,"apiRetries",1));
+        var config = Map.of("code","API","adapterCode","DEEPSEEK_API","enabled",true,"displayOrder",10,"apiSettings",settings);
+        call("PUT",path,token,config,403);
+        settings.put("apiRetries",4);
+        call("PUT",path,admin,config,400);
+        settings.put("apiRetries",1);
+        call("PUT",path,admin,config,204);
+        check(call("GET",platforms,admin,null,200).findValues("apiSettings").contains(JSON.valueToTree(settings)), "limits");
+        settings.clear();
+        call("PUT",path,admin,config,204);
+        check(db.sql("SELECT api_concurrency IS NULL FROM platform_channel WHERE adapter_code='DEEPSEEK_API'")
+                .query(Boolean.class).single(), "inherit");
+        settings.putAll(Map.of("apiTimeoutMs",15000,"apiConcurrency",1,"apiIntervalMs",0,"apiRetries",1));
+        call("PUT",path,admin,config,204);
         var input = Map.of("questionLimit",100,"platformIds",ids);
         long id = call("POST",base+"/diagnoses",token,input,201).get("batchId").asLong();
         check(id > 0,"batch id");

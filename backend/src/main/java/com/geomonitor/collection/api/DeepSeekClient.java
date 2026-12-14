@@ -18,15 +18,10 @@ final class DeepSeekClient implements PlatformClient {
         return "DEEPSEEK";
     }
 
-    @Override
     /** 使用 DEEPSEEK 前缀的服务端配置，默认调用官方 DeepSeek Chat Completions 端点。 */
-    public Response collect(String question) {
-        return collect(question, null);
-    }
-
     @Override
-    public Response collect(String question, String channelKey) {
+    public Response collect(String question, String channelKey, Integer timeoutMs) {
         return transport.collect("DEEPSEEK", "https://api.deepseek.com/chat/completions",
-                "deepseek-flash", question, channelKey);
+                "deepseek-flash", question, channelKey, timeoutMs);
     }
 }

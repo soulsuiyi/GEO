@@ -129,7 +129,7 @@ public class ApiBatchService {
         var input = lease.input();
         PlatformClient.Response response;
         try {
-            response = api.request(input.channel(), input.question());
+            response = api.request(input.channel(), input.question(), lease.task().apiTimeoutMs());
         } catch (RuntimeException unexpected) {
             response = PlatformClient.Response.failed("API_RESPONSE_ERROR");
         }
@@ -146,7 +146,7 @@ public class ApiBatchService {
         if (task == null || (task.planId() != null &&
                 !monitoring.isPlanActive(task.enterpriseId(), task.brandId(), task.planId()))) return null;
         if (task.expired()) {
-            tasks.finish(id, "LEASE_EXPIRED", api.retryable("LEASE_EXPIRED", task.attempts()) ? 500L : null, null);
+            tasks.finish(id, "LEASE_EXPIRED", api.retryable("LEASE_EXPIRED", task.attempts(), task.apiRetries()) ? 500L : null, null);
             summarize(task);
             return null;
         }
@@ -158,8 +158,8 @@ public class ApiBatchService {
         }
         // 企业共享平台额度，平台编码来自服务端渠道快照。可分别覆盖通用限额。
         String prefix = "GEO_API_" + input.channel().platformCode();
-        int cap = limit(prefix + "_CONCURRENCY", concurrency);
-        int spacing = limit(prefix + "_INTERVAL_MS", intervalMs);
+        int cap = task.apiConcurrency() != null ? task.apiConcurrency() : limit(prefix + "_CONCURRENCY", concurrency);
+        int spacing = task.apiIntervalMs() != null ? task.apiIntervalMs() : limit(prefix + "_INTERVAL_MS", intervalMs);
         if (cap < 1 || cap > 32 || spacing < 0 || spacing > 60000) {
             tasks.finish(id, "API_CONFIGURATION_INVALID", null, null);
             summarize(task);
@@ -187,7 +187,7 @@ public class ApiBatchService {
             tasks.cooldown(task.platformId(), Math.min(86400, response.retryAfterSeconds()));
         }
         Long delay = null;
-        if (api.retryable(failure, task.attempts()+1)) {
+        if (api.retryable(failure, task.attempts()+1, task.apiRetries())) {
             long backoff = 250L << task.attempts();
             Long seconds = response.retryAfterSeconds();
             if (seconds == null) delay = backoff;

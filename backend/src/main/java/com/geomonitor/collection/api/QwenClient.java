@@ -18,15 +18,10 @@ final class QwenClient implements PlatformClient {
         return "QWEN";
     }
 
-    @Override
     /** 使用 DASHSCOPE 前缀的服务端配置，端点需要和百炼密钥所属地域匹配。 */
-    public Response collect(String question) {
-        return collect(question, null);
-    }
-
     @Override
-    public Response collect(String question, String channelKey) {
+    public Response collect(String question, String channelKey, Integer timeoutMs) {
         return transport.collect("DASHSCOPE", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-                "qwen-plus", question, channelKey);
+                "qwen-plus", question, channelKey, timeoutMs);
     }
 }

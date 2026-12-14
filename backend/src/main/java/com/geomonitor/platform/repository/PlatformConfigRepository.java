@@ -16,7 +16,8 @@ import com.geomonitor.platform.entity.ConfiguredChannel;
 public class PlatformConfigRepository {
     private static final String PLATFORM = "SELECT id,code,name,enabled,display_order,api_next_at FROM platform";
     private static final String CHANNEL = """
-            SELECT id,platform_id,code,source_layer,device_type,enabled,display_order,adapter_code FROM platform_channel
+            SELECT id,platform_id,code,source_layer,device_type,enabled,display_order,adapter_code,
+                   api_timeout_ms,api_retries,api_concurrency,api_interval_ms FROM platform_channel
             """;
     private final JdbcClient db;
 
@@ -64,6 +65,13 @@ public class PlatformConfigRepository {
                 """).param("platform",platformId).param("code",code).param("layer",layer).param("device",device)
                 .param("enabled",enabled).param("displayOrder",order).param("adapter",adapter).update(key,"id");
         return key.getKey().longValue();
+    }
+
+    public void updateApiSettings(long id, Integer timeout, Integer retries, Integer concurrency, Integer interval) {
+        db.sql("""
+                UPDATE platform_channel SET api_timeout_ms=?,api_retries=?,api_concurrency=?,api_interval_ms=?
+                WHERE id=? AND code='API'
+                """).param(timeout).param(retries).param(concurrency).param(interval).param(id).update();
     }
 
     public void updateChannel(long id, boolean enabled, int order, String adapter) {

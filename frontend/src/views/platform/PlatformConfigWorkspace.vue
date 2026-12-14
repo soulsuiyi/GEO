@@ -17,6 +17,12 @@ const busy = ref(false)
 const error = ref('')
 const active = computed(() => platforms.value.find(platform => platform.id === activeId.value))
 const channelTypes = ['API', 'WEB', 'APP_ANDROID', 'APP_IOS', 'DESKTOP_WINDOWS']
+const limits = [
+  { key: 'apiTimeoutMs', label: '单次超时（毫秒）', min: 100, max: 15000, fallback: 15000 },
+  { key: 'apiRetries', label: '最大重试次数', min: 0, max: 3, fallback: 1 },
+  { key: 'apiConcurrency', label: '并发上限', min: 1, max: 32, fallback: 2 },
+  { key: 'apiIntervalMs', label: '请求间隔（毫秒）', min: 0, max: 60000, fallback: 500 },
+]
 const keyStatuses = {
   CONFIGURED: { type: 'success', label: '渠道已配置密钥' },
   CLEARED: { type: 'warning', label: '密钥已清除，环境变量回退已关闭' },
@@ -70,6 +76,7 @@ function editChannel(item) {
   keyForm.value = null
   channelForm.value = item ? { ...item, adapterCode: item.adapterCode ?? '', status: item.enabled ? 'ACTIVE' : 'DISABLED' }
     : { code: '', adapterCode: '', displayOrder: 0, status: 'DISABLED' }
+  channelForm.value.apiSettings = { ...item?.apiSettings }
 }
 
 function editKey(channel) {
@@ -111,6 +118,12 @@ function saveChannel() {
   run(async () => {
     const { id, code, adapterCode, status, displayOrder } = channelForm.value
     const input = { code, adapterCode: adapterCode || null, enabled: status === 'ACTIVE', displayOrder }
+    if (code === 'API') {
+      input.apiSettings = Object.fromEntries(limits.map(({ key }) => {
+        const value = channelForm.value.apiSettings[key]
+        return [key, value === '' ? null : value ?? null]
+      }))
+    }
     await api.saveChannel(activeId.value, id, input)
     channelForm.value = null
     await load()
@@ -213,6 +226,18 @@ onMounted(() => run(async () => {
       <label>状态<WorkspaceSelect v-model="channelForm.status" aria-label="渠道状态">
         <ElOption value="ACTIVE" label="启用" /><ElOption value="DISABLED" label="停用" />
       </WorkspaceSelect></label>
+      <fieldset v-if="channelForm.code === 'API'" class="api-settings">
+        <legend>API 请求设置</legend>
+        <p>留空继承服务端配置。保存后从下一次领取任务开始生效，重试可能产生额外费用。</p>
+        <div class="api-limits">
+          <label v-for="field in limits" :key="field.key">{{ field.label }}
+            <input v-model.number="channelForm.apiSettings[field.key]" type="number" step="1"
+              :min="field.min" :max="field.max" :placeholder="'系统默认 ' + field.fallback">
+            <small>{{ field.min }} – {{ field.max }}</small>
+          </label>
+        </div>
+        <ElButton size="small" @click="channelForm.apiSettings = {}">全部恢复继承</ElButton>
+      </fieldset>
       <div class="actions">
         <ElButton type="primary" native-type="submit" :loading="busy">保存渠道</ElButton>
         <ElButton @click="channelForm = null">取消</ElButton>
@@ -228,4 +253,9 @@ onMounted(() => run(async () => {
 .key-editor > input { width: 100%; max-width: 480px; }
 .key-editor .actions { flex-wrap: wrap; }
 .key-editor .actions :deep(.el-button + .el-button) { margin-inline-start: 0; }
+.api-settings { grid-column: 1 / -1; min-width: 0; padding: 14px 16px; margin: 0; border: 1px solid #dce5f4; border-radius: 10px; background: #f8faff; }
+.api-settings legend { padding: 0 6px; font-weight: 600; }
+.api-settings p, .api-settings small { color: #526682; font-size: 12px; margin: 0; }
+.api-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); gap: 14px; margin: 12px 0; }
+.api-limits input { width: 100%; min-width: 0; }
 </style>

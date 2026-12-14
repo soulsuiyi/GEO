@@ -106,6 +106,7 @@ public class PlatformConfigService {
                 throw BusinessErrors.conflict("请先停用渠道，在停用状态下改绑后再启用");
             }
             configs.updateChannel(id,input.enabled(),input.displayOrder(),adapter);
+            saveApiSettings(id, input);
             if (changed) configs.cancelPreviousTasks(id);
             audit(actor, changed ? "REBIND" : input.enabled() ? "UPDATE_ENABLED" : "UPDATE_DISABLED", "CHANNEL_CONFIG", id);
             return id;
@@ -123,8 +124,25 @@ public class PlatformConfigService {
         } catch (DuplicateKeyException duplicate) {
             throw BusinessErrors.conflict("该平台已配置此渠道");
         }
+        saveApiSettings(id, input);
         audit(actor, "CREATE", "CHANNEL_CONFIG", id);
         return id;
+    }
+
+    private void saveApiSettings(long id, ChannelConfigRequest input) {
+        var settings = input.apiSettings();
+        if (settings == null) return;
+        if (!"API".equals(input.code())) throw BusinessErrors.badRequest("仅 API 渠道可设置请求参数");
+        requireRange(settings.apiTimeoutMs(), 100, 15000, "超时毫秒数");
+        requireRange(settings.apiRetries(), 0, 3, "重试次数");
+        requireRange(settings.apiConcurrency(), 1, 32, "并发上限");
+        requireRange(settings.apiIntervalMs(), 0, 60000, "请求间隔毫秒数");
+        configs.updateApiSettings(id, settings.apiTimeoutMs(), settings.apiRetries(),
+                settings.apiConcurrency(), settings.apiIntervalMs());
+    }
+
+    private static void requireRange(Integer value, int min, int max, String name) {
+        if (value != null && (value < min || value > max)) throw BusinessErrors.badRequest(name + "超出范围");
     }
 
     static void requirePlatformAdmin(Viewer actor) {

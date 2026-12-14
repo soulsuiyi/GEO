@@ -13,10 +13,12 @@ public record PlatformConfigResponse(long id, String code, String name, boolean 
     }
 
     public record Channel(long id, String code, String sourceLayer, String deviceType, boolean enabled,
-                          int displayOrder, String adapterCode) {
+                          int displayOrder, String adapterCode, ChannelConfigRequest.ApiSettings apiSettings) {
         public static Channel from(ConfiguredChannel channel) {
             return new Channel(channel.id(), channel.code(), channel.sourceLayer(), channel.deviceType(),
-                    channel.enabled(), channel.displayOrder(), channel.adapterCode());
+                    channel.enabled(), channel.displayOrder(), channel.adapterCode(),
+                    "API".equals(channel.code()) ? new ChannelConfigRequest.ApiSettings(channel.apiTimeoutMs(),
+                            channel.apiRetries(), channel.apiConcurrency(), channel.apiIntervalMs()) : null);
         }
     }
 }

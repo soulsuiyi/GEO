@@ -79,6 +79,7 @@ public class ApiTaskRepository {
         return db.sql("""
                 SELECT t.id,t.enterprise_id,t.brand_id,t.batch_id,c.platform_id,b.plan_id,b.api_actor AS actor,
                     b.window_start,b.platform_snapshot,t.query_params,
+                    c.api_timeout_ms,c.api_retries,c.api_concurrency,c.api_interval_ms,
                     (SELECT COUNT(*) FROM monitor_attempt a WHERE a.task_id=t.id) AS attempts,
                     (t.status='RUNNING') AS expired
                 """ + SCOPE + " WHERE t.id=? AND " + READY)

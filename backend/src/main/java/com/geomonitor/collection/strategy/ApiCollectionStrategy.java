@@ -68,24 +68,24 @@ public final class ApiCollectionStrategy implements CollectionStrategy {
     public int defaultQuestionLimit(int available) { return 1; }
 
     /** 一次租约只发送一次请求，重试时间落库后释放工作线程。 */
-    public PlatformClient.Response request(MonitoringChannelRow channel, String question) {
+    public PlatformClient.Response request(MonitoringChannelRow channel, String question, Integer timeoutMs) {
         if (!enabled || !supports(channel)) return PlatformClient.Response.failed("API_CHANNEL_DISABLED");
         try {
             String key = keys.resolve(channel.id(), channel.adapterCode());
             return "".equals(key) ? PlatformClient.Response.failed("API_KEY_MISSING")
-                    : clients.get(channel.adapterCode()).collect(question, key);
+                    : clients.get(channel.adapterCode()).collect(question, key, timeoutMs);
         } catch (IllegalStateException invalid) {
             return PlatformClient.Response.failed("API_CONFIGURATION_INVALID");
         }
     }
 
-    public boolean retryable(String failure, int attempt) {
-        return failure != null && attempt <= retries && (RETRYABLE.contains(failure) || "LEASE_EXPIRED".equals(failure));
+    public boolean retryable(String failure, int attempt, Integer channelRetries) {
+        return failure != null && attempt <= (channelRetries == null ? retries : channelRetries) && (RETRYABLE.contains(failure) || "LEASE_EXPIRED".equals(failure));
     }
 
     @Override
     public CollectionSample collect(MonitoringChannelRow channel, MonitoringQuestionRow question, List<MonitoringFactRow> facts) {
-        var response = request(channel, question.questionText());
+        var response = request(channel, question.questionText(), null);
         return new CollectionSample(response.answer(), response.model(), response.citations().stream()
                 .map(c -> new CollectionSample.Citation(c.url(), c.snippet(), c.origin())).toList(), response.failure(), null);
     }

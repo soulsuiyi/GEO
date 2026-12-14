@@ -50,7 +50,7 @@ final class ChatCompletionsTransport {
      * @param channelKey 渠道配置密钥，未存配置时为空引用
      * @return 回答及供应商返回的引用，或标准化的失败编码
      */
-    Response collect(String prefix, String defaultEndpoint, String defaultModel, String question, String channelKey) {
+    Response collect(String prefix, String defaultEndpoint, String defaultModel, String question, String channelKey, Integer channelTimeoutMs) {
         String key = channelKey == null ? environment.getProperty(prefix + "_API_KEY", "").strip() : channelKey;
         if (key.isEmpty()) return Response.failed("API_KEY_MISSING");
         String endpoint = environment.getProperty(prefix + "_API_ENDPOINT", defaultEndpoint);
@@ -65,7 +65,8 @@ final class ChatCompletionsTransport {
             }
             var body = Map.of("model", model, "stream", false, "messages",
                     List.of(Map.of("role", "user", "content", question)));
-            int timeoutMs = Math.max(100, Math.min(15_000, environment.getProperty("geo.api.timeout-ms", Integer.class, 8_000)));
+            int timeoutMs = Math.max(100, Math.min(15_000, channelTimeoutMs != null
+                    ? channelTimeoutMs : environment.getProperty("geo.api.timeout-ms", Integer.class, 15_000)));
             var request = HttpRequest.newBuilder(uri).timeout(Duration.ofMillis(timeoutMs))
                     .header("Authorization", "Bearer " + key).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
