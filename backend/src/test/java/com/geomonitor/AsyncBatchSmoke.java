@@ -58,6 +58,21 @@ public class AsyncBatchSmoke {
         var requests = new AtomicInteger();
         var active = new AtomicInteger();
         var peak = new AtomicInteger();
+        var analyses = new AtomicInteger();
+        server.createContext("/analyze", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                var hit = Map.of("verdict","VALID","excerpt","local response");
+                var draft = Map.of("mentioned",true,"recommended",false,
+                        "excerpt",analyses.incrementAndGet()==1 ? "invented" : "Test",
+                        "facts",Map.of("1",Map.of("verdict","CORRECT","excerpt","local response")),
+                        "citations",Map.of("1",hit,"2",hit));
+                var body = JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("message",
+                        Map.of("content",JSON.writeValueAsString(draft))))));
+                exchange.sendResponseHeaders(200,body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
         server.createContext("/", exchange -> {
             boolean deep = exchange.getRequestURI().getPath().equals("/deep");
             if (deep) peak.accumulateAndGet(active.incrementAndGet(), Math::max);
@@ -66,7 +81,7 @@ public class AsyncBatchSmoke {
                 exchange.getRequestBody().readAllBytes();
                 int n = requests.incrementAndGet();
                 try { Thread.sleep(rejectDeep ? 300 : 70); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
-                var body = JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("message",Map.of("content","local response")))));
+                var body = JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("message",Map.of("content","不推荐 Test。local response")))));
                 exchange.sendResponseHeaders(n == 1 || (rejectDeep && deep) ? 503 : 200, body.length);
                 exchange.getResponseBody().write(body);
             } finally {
@@ -82,6 +97,8 @@ public class AsyncBatchSmoke {
                 "--GEO_REAL_API_ENABLED=true","--GEO_SIMULATION_ENABLED=false","--geo.api.dispatch-ms=40",
                 "--GEO_API_PLATFORM_CONCURRENCY=2","--GEO_API_DEEPSEEK_CONCURRENCY=2","--GEO_API_PLATFORM_INTERVAL_MS=20","--GEO_API_RETRIES=1",
                 "--geo.redis-streams.key=geo:test:" + UUID.randomUUID(),
+                "--GEO_REVIEW_BRAND_1_1=Test","--GEO_REVIEW_ENABLED=true","--GEO_REVIEW_MODEL=fixture","--GEO_REVIEW_API_KEY=fixture",
+                "--GEO_REVIEW_API_ENDPOINT="+endpoint+"/analyze",
                 "--DEEPSEEK_API_ENDPOINT=" + endpoint + "/deep","--DASHSCOPE_API_ENDPOINT=" + endpoint + "/qwen",
                 "--DEEPSEEK_API_KEY=fixture","--DASHSCOPE_API_KEY=fixture")) {
             root = "http://127.0.0.1:" + ((ServletWebServerApplicationContext)ctx).getWebServer().getPort() + "/api/v1";
@@ -104,7 +121,7 @@ public class AsyncBatchSmoke {
         }
         String token = login("orgone");
         String outside = login("orgtwo");
-        long brand = call("POST","/brands",token,Map.of("name","Test","code","one"),201).get("id").asLong();
+        long brand = call("POST","/brands",token,Map.of("name","Placeholder","code","one"),201).get("id").asLong();
         long other = call("POST","/brands",token,Map.of("name","Other","code","two"),201).get("id").asLong();
         String base = "/brands/" + brand + "/monitoring";
         String jobs = base + "/api-batches";
@@ -231,6 +248,18 @@ public class AsyncBatchSmoke {
                 "citations",Map.of(1,"VALID",2,"PENDING")),400);
         call("POST","/members",token,Map.of("loginName","reviewtester","password",PASSWORD,"role","REVIEWER"),201);
         call("POST","/members",token,Map.of("loginName","viewtester","password",PASSWORD,"role","VIEWER"),201);
+        String ai = path+"/results/"+result+"/suggestion";
+        var local = call("GET",path+"/analysis",token,null,200);
+        check(local.get("preliminary").get(0).get("recommended").asInt()==0
+                && local.get("preliminary").get(0).get("mentioned").asInt()==100,"negative mention");
+        call("POST",ai,login("viewtester"),null,403);
+        call("POST",ai,outside,null,404);
+        call("POST",ai,token,null,502);
+        call("POST",ai,token,null,204);
+        call("POST",ai,token,null,409);
+        var draft = call("GET",path+"/analysis",token,null,200);
+        check(draft.get("preliminary").findValues("valid").stream().mapToInt(JsonNode::asInt).sum()==2,"AI preview");
+        check(draft.get("platforms").findValues("valid").stream().mapToInt(JsonNode::asInt).sum()==0,"isolated");
         call("PUT",endpoint,login("viewtester"),request,403);
         call("PUT",endpoint,login("reviewtester"),request,204);
         call("PUT",endpoint,token,request,409);
@@ -252,6 +281,9 @@ public class AsyncBatchSmoke {
                 "citations",Map.of(1,"INVALID",2,"VALID"),"previousReview",review.get("reviewedAt")),204);
         check(db.sql("SELECT COUNT(*) FROM operation_audit WHERE object_type='MONITOR_RESULT' AND object_id=?")
                 .param(result).query(Integer.class).single()==2,"review audit");
-        System.out.println("REVIEW_OK");
+        call("POST",ai,token,null,409);
+        var updated = call("GET",path+"/analysis",token,null,200);
+        check(updated.get("preliminary").findValues("valid").stream().mapToInt(JsonNode::asInt).sum()==1,"manual wins");
+        System.out.println("REVIEW_OK AI_OK");
     }
 }

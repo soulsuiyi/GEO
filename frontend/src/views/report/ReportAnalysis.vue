@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElTag } from 'element-plus'
 import { formatBeijingTime } from '../../beijingTime.js'
 import CitationEvidenceList from '../../components/CitationEvidenceList.vue'
@@ -11,6 +11,52 @@ const opened = ref(new Set())
 const analysis = ref(null)
 const error = ref('')
 const saving = ref(false)
+const running = ref(false)
+const progress = ref('')
+const preview = ref(false)
+const candidates = computed(() => visible.value.filter(row => eligible(row.id)))
+const eligible = id => {
+  const review = byResult.value.get(id)
+  return review && !review.reviewedAt && review.suggestion?.model === 'LOCAL'
+}
+let stop = false
+let mounted = true
+onBeforeUnmount(() => { mounted = false; stop = true })
+
+async function suggest(rows) {
+  if (!props.canReview || running.value || saving.value || !rows.length) return
+  if (!window.confirm('将向配置的核验模型发送 ' + rows.length + ' 条回答及相关品牌、问题、事实和引用片段，可能产生费用。确认分析？')) return
+  running.value = true
+  stop = false
+  error.value = ''
+  let success = 0
+  let failed = 0
+  try {
+    // 逐条串行提交。离开报告或停止后不再发送下一条，已完成的建议可继续读取。
+    for (const row of rows) {
+      if (stop) break
+      progress.value = '分析中 ' + (success + failed + 1) + ' / ' + rows.length
+      try {
+        await props.api.suggest(props.report, row.id)
+        success++
+      } catch (e) {
+        failed++
+        if (![409, 413].includes(e.response?.status)) {
+          error.value = '分析服务不可用或证据校验失败，已停止后续请求。'
+          break
+        }
+      }
+    }
+    if (stop && !mounted) return
+    const failure = error.value
+    await load()
+    if (failure) error.value = failure
+    preview.value = true
+    progress.value = '已生成 ' + success + ' 条 · 未生成 ' + failed + ' 条 · 未执行 ' + (rows.length - success - failed) + ' 条'
+  } finally {
+    running.value = false
+  }
+}
 const pendingOnly = ref(false)
 const search = ref('')
 const byResult = computed(() => new Map(analysis.value?.reviews?.map(row => [row.resultId, row])))
@@ -58,11 +104,16 @@ onMounted(load)
 <template>
   <section class="analysis">
     <h3>GEO 诊断评分</h3>
-    <article v-for="m in analysis?.platforms" :key="m.platform" class="metrics">
+    <div v-if="analysis?.preliminary" class="tools">
+      <ElButton :type="preview ? 'default' : 'primary'" @click="preview = false">人工核验</ElButton>
+      <ElButton :type="preview ? 'primary' : 'default'" @click="preview = true">自动初评</ElButton>
+      <small v-if="preview">识别目标「{{ analysis.target }}」 · 人工结论优先，其余使用 AI 建议或本地匹配。初评不写入正式趋势。</small>
+    </div>
+    <article v-for="m in (preview ? analysis?.preliminary : analysis?.platforms)" :key="m.platform" class="metrics">
       <header><strong>{{ m.platform }} · {{ m.layer }}</strong>
         <ElTag v-if="m.pending + m.pendingFacts + m.pendingCitations" type="warning">待核验</ElTag>
         <span v-if="m.score == null">暂缺{{ !m.facts && !m.citations ? '事实和引用' : !m.facts ? '事实' : '引用' }}样本</span>
-        <strong v-else>{{ m.pending + m.pendingFacts + m.pendingCitations ? '暂定' : '评分' }} {{ m.score }} 分 · {{ m.grade }}</strong>
+        <strong v-else>{{ preview ? '初评' : m.pending + m.pendingFacts + m.pendingCitations ? '暂定' : '评分' }} {{ m.score }} 分 · {{ m.grade }}</strong>
       </header>
       <div class="rates">
         <div v-for="[label, rate, hits, total] in metrics" :key="rate">
@@ -80,6 +131,14 @@ onMounted(load)
     <div class="tools"><input v-model="search" type="search" aria-label="检索证据" placeholder="搜索平台、问题或回答">
       <ElButton :type="pendingOnly ? 'primary' : 'default'" :aria-pressed="pendingOnly" @click="pendingOnly = !pendingOnly">仅看待核验</ElButton>
     </div>
+    <div v-if="canReview && analysis" class="tools">
+      <ElButton v-if="running" @click="stop = true">停止后续分析</ElButton>
+      <ElButton v-else-if="analysis.aiEnabled" type="primary" :disabled="!candidates.length || saving"
+        @click="suggest(candidates)">AI 分析筛选结果（{{ candidates.length }}）</ElButton>
+      <small v-else>当前使用本地匹配。独立核验模型未启用。</small>
+      <span role="status">{{ progress }}</span>
+    </div>
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
     <p v-if="!visible.length" class="empty">没有符合条件的回答</p>
     <details v-for="row in visible" :key="row.id" class="answer" @toggle="$event.target.open && opened.add(row.id)">
       <summary>{{ row.platform }} · {{ row.questionSnapshot }}
@@ -89,13 +148,14 @@ onMounted(load)
       </summary>
       <small>回答 #{{ row.id }} · {{ row.modelVersion }} · {{ formatBeijingTime(row.capturedAt) }}</small>
       <p class="original">{{ row.answerFullText }}</p>
+      <ElButton v-if="canReview && analysis?.aiEnabled && eligible(row.id)" :disabled="running || saving"
+        @click="suggest([row])">AI 分析此回答</ElButton>
       <AnswerReview v-if="opened.has(row.id) && byResult.has(row.id)" :key="byResult.get(row.id).reviewedAt || 'new'"
-        :review="byResult.get(row.id)" :sources="row.citations || []" :editable="canReview" :busy="saving"
+        :review="byResult.get(row.id)" :sources="row.citations || []" :editable="canReview" :busy="saving || running"
         @save="save(row.id, $event)" />
       <CitationEvidenceList v-else-if="!byResult.has(row.id)" :citations="row.citations || []" />
       <ElButton v-if="gapWriter" @click="emit('gap', row)">记录缺口</ElButton>
     </details>
-    <p v-if="error" role="alert" class="error">{{ error }}</p>
   </section>
 </template>
 

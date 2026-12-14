@@ -70,3 +70,9 @@ test('真实报告分析与核验限定品牌、报告和回答', async () => {
   assert.equal(data.method, 'put')
   assert.equal(data.url, url + '/results/22/review')
 })
+
+test('模型建议走独立接口，不提交人工核验', async () => {
+  const { data } = await monitoringApi(3, config).suggest(7, 9)
+  assert.equal(data.url, '/brands/3/monitoring/reports/7/results/9/suggestion')
+  assert.equal(data.method, 'post')
+})

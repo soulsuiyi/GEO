@@ -28,6 +28,13 @@ public class ReviewController {
         return reviews.analyze(auth.current(jwt),brandId,reportId);
     }
 
+    @PostMapping("/results/{resultId}/suggestion")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void suggest(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long reportId,
+                        @PathVariable long resultId) {
+        reviews.suggest(auth.current(jwt),brandId,reportId,resultId);
+    }
+
     @PutMapping("/results/{resultId}/review")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void save(@AuthenticationPrincipal Jwt jwt, @PathVariable long brandId, @PathVariable long reportId,

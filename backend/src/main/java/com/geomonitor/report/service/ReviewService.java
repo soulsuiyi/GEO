@@ -1,28 +1,41 @@
 package com.geomonitor.report.service;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.stream.Collectors;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.geomonitor.brand.service.BrandAccessService;
 import com.geomonitor.common.enums.EnterpriseRole;
 import com.geomonitor.common.enums.EnumCodes;
-import com.geomonitor.security.service.AuthService;
 import com.geomonitor.common.exception.BusinessErrors;
 import com.geomonitor.monitoring.repository.projection.MonitoringFactRow;
-import com.geomonitor.report.dto.AnalysisResponse;
 import com.geomonitor.report.dto.AnalysisResponse.*;
+import com.geomonitor.report.dto.AnalysisResponse;
 import com.geomonitor.report.dto.ReviewRequest;
+import com.geomonitor.report.dto.ReviewSuggestion;
+import com.geomonitor.report.repository.DraftRepository;
 import com.geomonitor.report.repository.ReportRepository;
 import com.geomonitor.report.repository.ReviewRepository;
+import com.geomonitor.report.repository.projection.ReportCitationRow;
 import com.geomonitor.report.repository.projection.ReviewTaskRow;
 import com.geomonitor.security.service.AuthService.Viewer;
+import com.geomonitor.security.service.AuthService;
 
 import static com.geomonitor.common.constants.MonitoringConstants.*;
 
@@ -35,9 +48,17 @@ public class ReviewService {
     private final ReviewRepository repository;
     private final BrandAccessService brands;
     private final ObjectMapper json;
+    private final SuggestionEngine engine;
+    private final DraftRepository drafts;
+    private final TransactionTemplate transaction;
 
     public ReviewService(ReportService reports, ReportRepository evidence, ReviewRepository repository,
-                         BrandAccessService brands, ObjectMapper json) {
+                         BrandAccessService brands, ObjectMapper json, SuggestionEngine engine,
+                         DraftRepository drafts, PlatformTransactionManager manager) {
+        this.engine = engine;
+        this.drafts = drafts;
+        this.transaction = new TransactionTemplate(manager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.reports = reports;
         this.evidence = evidence;
         this.repository = repository;
@@ -54,39 +75,110 @@ public class ReviewService {
             checks.computeIfAbsent(check.assessmentId(), key -> new HashMap<>())
                     .put(check.revisionId(), check.verdict());
         }
+        String name = engine.target(enterprise,brand,brands.brandName(actor,brand));
+        Map<Long,ReviewSuggestion> saved = new HashMap<>();
+        for (var draft : drafts.completed(enterprise,brand,batch)) {
+            try {
+                saved.put(draft.resultId(),json.readValue(draft.suggestion(),ReviewSuggestion.class));
+            } catch (JsonProcessingException invalid) {
+                throw BusinessErrors.conflict("模型建议无法解析");
+            }
+        }
+        Map<Long,List<ReportCitationRow>> original = new HashMap<>();
         Map<Long,List<Citation>> citations = new HashMap<>();
         for (var row : evidence.reportCitations(enterprise,brand,batch)) {
+            original.computeIfAbsent(row.resultId(), key -> new ArrayList<>()).add(row);
             citations.computeIfAbsent(row.resultId(), key -> new ArrayList<>())
                     .add(new Citation(row.sequenceNo(), row.verificationStatus()));
         }
         Map<Long, PlatformAnalysis> platforms = new LinkedHashMap<>();
+        Map<Long, PlatformAnalysis> preview = new LinkedHashMap<>();
         List<Review> reviews = new ArrayList<>();
         for (var task : repository.tasks(enterprise,brand,batch,REVIEW_VERSION)) {
             var verdicts = checks.getOrDefault(task.assessmentId(), Map.of());
-            var facts = facts(task).stream().map(f -> new Fact(f.id(), f.factContent(),
+            var snapshot = facts(task);
+            var facts = snapshot.stream().map(f -> new Fact(f.id(), f.factContent(),
                     verdicts.getOrDefault(f.id(), "PENDING"))).toList();
             var sources = citations.getOrDefault(task.resultId(), List.of());
             platforms.computeIfAbsent(task.platformId(), key -> new PlatformAnalysis(task.platform()))
                     .add(task, facts, sources);
+            var estimate = preview.computeIfAbsent(task.platformId(), key -> new PlatformAnalysis(task.platform()));
+            ReviewSuggestion suggestion = saved.get(task.resultId());
+            if (task.resultId() != null && task.assessmentId() == null) {
+                if (suggestion == null) suggestion = engine.local(name,task.answer(),snapshot,original.getOrDefault(task.resultId(),List.of()));
+                addEstimate(estimate,task,suggestion,facts,sources);
+            } else {
+                // 人工保存后整条回答优先，包括审核员明确保留的待核验项。
+                estimate.add(task,facts,sources);
+            }
             if (task.resultId() != null) {
                 reviews.add(new Review(task.resultId(),task.mentioned(),task.recommended(),task.reviewer(),
-                        task.reviewedAt(),facts,sources));
+                        task.reviewedAt(),facts,sources,suggestion));
             }
         }
-        return new AnalysisResponse(REVIEW_VERSION, platforms.values().stream().map(PlatformAnalysis::metrics).toList(), reviews);
+        return new AnalysisResponse(REVIEW_VERSION, platforms.values().stream().map(PlatformAnalysis::metrics).toList(), reviews,
+                engine.enabled(),name,preview.values().stream().map(PlatformAnalysis::metrics).toList());
     }
 
-    // 等待品牌行锁后读取最新判定，避免另一位审核人的提交被旧页面覆盖。
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void save(Viewer actor, long brand, long reportId, long result, ReviewRequest input) {
+    private void addEstimate(PlatformAnalysis estimate, ReviewTaskRow task, ReviewSuggestion suggestion,
+                             List<Fact> facts, List<Citation> citations) {
+        var checks = facts.stream().map(f -> new Fact(f.id(),f.text(),suggestion.facts().get(f.id()).verdict())).toList();
+        var links = citations.stream().map(c -> new Citation(c.sequence(),suggestion.citations().get(c.sequence()).verdict())).toList();
+        estimate.add(task,checks,links,suggestion.mentioned(),suggestion.recommended());
+    }
+
+    /** 一次请求分析一条原文。前后两次校验权限和判定，调用期间不持有事务。 */
+    public void suggest(Viewer actor,long brand,long reportId,long result) {
+        String request = UUID.randomUUID().toString();
+        var task = transaction.execute(status -> {
+            var row = unreviewed(actor,brand,reportId,result);
+            if (!drafts.reserve(actor.enterpriseId(),brand,result,request,actor.userId())) {
+                throw BusinessErrors.conflict("已分析或正在分析");
+            }
+            return row;
+        });
+        try {
+            long batch = apiBatch(actor,brand,reportId);
+            var sources = evidence.reportCitations(actor.enterpriseId(),brand,batch).stream()
+                    .filter(c -> c.resultId()==result).toList();
+            String target = engine.target(actor.enterpriseId(),brand,brands.brandName(actor,brand));
+            var suggestion = engine.model(target,task,facts(task),sources);
+            String value = json.writeValueAsString(suggestion);
+            transaction.executeWithoutResult(status -> {
+                unreviewed(actor,brand,reportId,result);
+                if (!drafts.complete(actor.enterpriseId(),brand,result,request,value)) {
+                    throw BusinessErrors.conflict("分析请求已过期");
+                }
+            });
+        } catch (JsonProcessingException error) {
+            throw BusinessErrors.conflict("无法保存建议");
+        } finally {
+            drafts.release(actor.enterpriseId(),brand,result,request);
+        }
+    }
+
+    private ReviewTaskRow unreviewed(Viewer actor,long brand,long reportId,long result) {
+        var task = writableTask(actor,brand,reportId,result);
+        if (task.assessmentId()!=null) throw BusinessErrors.conflict("已有人工核验");
+        return task;
+    }
+
+    private ReviewTaskRow writableTask(Viewer actor,long brand,long reportId,long result) {
         if (!EnumCodes.contains(actor.role(), EnterpriseRole.ENTERPRISE_ADMIN, EnterpriseRole.REVIEWER)) {
             throw AuthService.forbidden();
         }
         brands.lockWritableBrand(actor,brand);
         long batch = apiBatch(actor,brand,reportId);
+        return repository.tasks(actor.enterpriseId(),brand,batch,REVIEW_VERSION,result).stream()
+                .findFirst().orElseThrow(BusinessErrors::notFound);
+    }
+
+    // 等待品牌行锁后读取最新判定，避免另一位审核人的提交被旧页面覆盖。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void save(Viewer actor, long brand, long reportId, long result, ReviewRequest input) {
+        var task = writableTask(actor,brand,reportId,result);
         long enterprise = actor.enterpriseId();
-        var task = repository.tasks(enterprise,brand,batch,REVIEW_VERSION).stream()
-                .filter(t -> Objects.equals(t.resultId(),result)).findFirst().orElseThrow(BusinessErrors::notFound);
+        long batch = apiBatch(actor,brand,reportId);
         if (!Objects.equals(input.previousReview(),task.reviewedAt())) {
             throw BusinessErrors.conflict("该回答已被核验，请重新加载报告");
         }

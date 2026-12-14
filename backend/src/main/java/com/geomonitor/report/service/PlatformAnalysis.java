@@ -23,13 +23,17 @@ final class PlatformAnalysis {
     }
 
     void add(ReviewTaskRow task, List<Fact> checks, List<Citation> sources) {
+        add(task,checks,sources,task.mentioned(),task.recommended());
+    }
+
+    void add(ReviewTaskRow task, List<Fact> checks, List<Citation> sources, Boolean mention, Boolean recommendation) {
         questions.add(task.questionId());
         if (task.resultId() != null) {
             answered.add(task.questionId());
             if (task.category() != null) categories.add(task.category());
             if (task.assessmentId() == null) pending++;
-            if (Boolean.TRUE.equals(task.mentioned())) mentioned.add(task.questionId());
-            if (Boolean.TRUE.equals(task.recommended())) recommended.add(task.questionId());
+            if (Boolean.TRUE.equals(mention)) mentioned.add(task.questionId());
+            if (Boolean.TRUE.equals(recommendation)) recommended.add(task.questionId());
         }
         for (var fact : checks) {
             facts++;

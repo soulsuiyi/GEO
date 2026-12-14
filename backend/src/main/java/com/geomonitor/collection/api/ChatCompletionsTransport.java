@@ -26,7 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.geomonitor.collection.api.PlatformClient.Citation;
 import com.geomonitor.collection.api.PlatformClient.Response;
 
-/** 通过服务端配置调用模型，只把问题正文发送给模型平台。 */
+/** 通过服务端配置调用兼容接口。采集仅发送问题正文，核验使用独立配置和授权输入。 */
 @Component
 @Profile("mysql")
 final class ChatCompletionsTransport {
