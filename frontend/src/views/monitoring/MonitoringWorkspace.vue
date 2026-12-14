@@ -15,6 +15,7 @@ import PlatformChannelCards from '../../components/PlatformChannelCards.vue'
 import CitationEvidenceList from '../../components/CitationEvidenceList.vue'
 import DeviceCaptureWorkspace from '../collection/DeviceCaptureWorkspace.vue'
 import ManualCaptureWorkspace from '../collection/ManualCaptureWorkspace.vue'
+import ReportAnalysis from '../report/ReportAnalysis.vue'
 import ReportSummary from '../report/ReportSummary.vue'
 
 const props=defineProps({kind:String,role:String,config:Object})
@@ -243,14 +244,15 @@ onMounted(()=>run(async()=>{
           <tr v-if="!plans.length"><td colspan="5" class="empty">暂无监控计划</td></tr>
         </tbody>
       </table></div>
-      <h2>近 30 天模拟指标趋势</h2>
+      <h2>近 30 天指标趋势</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>日期（北京时间）</th><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th></tr></thead>
-        <tbody><tr v-for="row in trends" :key="row.day+row.platform+row.sourceLayer">
-          <td>{{ row.day }}</td><td>{{ row.platform }}</td><td>{{ row.sourceLayer }}</td><td>{{ row.samples }}</td>
+        <thead><tr><th>日期（北京时间）</th><th>平台</th><th>来源层</th><th>问题数</th><th>提及率</th><th>推荐率</th><th>待核验回答</th></tr></thead>
+        <tbody><tr v-for="row in trends" :key="row.day+row.platform+row.sourceLayer+row.simulated">
+          <td>{{ row.day }}</td><td>{{ row.platform }}</td><td>{{ row.simulated ? "模拟 · " : "真实 · " }}{{ row.sourceLayer }}</td><td>{{ row.samples }}</td>
           <td>{{ pct(row.samples ? Math.round(row.mentioned*10000/row.samples)/100 : null) }}</td>
           <td>{{ pct(row.samples ? Math.round(row.recommended*10000/row.samples)/100 : null) }}</td>
-        </tr><tr v-if="!trends.length"><td colspan="6" class="empty">暂无趋势数据</td></tr></tbody>
+          <td>{{ row.simulated ? '—' : row.pending }}</td>
+        </tr><tr v-if="!trends.length"><td colspan="7" class="empty">暂无趋势数据</td></tr></tbody>
       </table></div>
     </template>
     <h2>{{ isDiagnosis ? '诊断历史' : '监测报告' }}</h2>
@@ -272,6 +274,10 @@ onMounted(()=>run(async()=>{
       </div>
       <ReportSummary :key="failureView" :is-api-report="isApiReport" :summary="summary" :failures="failures"
         :brand="brand" :detail="detail" :evidence="evidence" :web-batches="webBatches" :config="config" />
+      <ReportAnalysis v-if="isApiReport" :key="failureView" :api="api" :report="detail.id"
+        :evidence="evidence" :can-review="['ENTERPRISE_ADMIN','REVIEWER'].includes(role)" :gap-writer="gapWriter"
+        @gap="recordGap" @updated="(rows, daily) => { evidence = rows; trends = daily }" />
+      <template v-else>
       <h2>回答与引用证据</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>平台 / 来源</th><th>问题与回答</th><th>引用片段</th><th v-if="gapWriter">操作</th></tr></thead>
@@ -282,6 +288,7 @@ onMounted(()=>run(async()=>{
           <tr v-if="!evidence.length"><td :colspan="gapWriter ? 4 : 3" class="empty">本批次暂无成功回答</td></tr>
         </tbody>
       </table></div>
+      </template>
       <form v-if="gapForm" class="editor" @submit.prevent="saveGap">
         <label>缺口类型<WorkspaceSelect v-model="gapForm.gapType" aria-label="缺口类型">
           <ElOption v-for="(name,key) in gapTypes" :key="key" :value="key" :label="name" />

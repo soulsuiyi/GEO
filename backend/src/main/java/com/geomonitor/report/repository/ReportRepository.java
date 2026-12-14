@@ -75,12 +75,32 @@ public class ReportRepository {
                 """).params(enterprise, brand, batch).query(ReportCitationRow.class).list();
     }
 
+    /** 按报告生成日统计真实 API 任务；失败也进入分母，未判定不记为命中。 */
+    public List<MonitoringTrendRow> apiTrends(long enterprise, long brand, String capture, String review) {
+        return db.sql("""
+                SELECT DATE(b.created_at) AS day,p.name AS platform,'API' AS source_layer,
+                    COUNT(DISTINCT t.question_id) AS samples,
+                    COUNT(DISTINCT CASE WHEN a.mentioned THEN t.question_id END) AS mentioned,
+                    COUNT(DISTINCT CASE WHEN a.recommended THEN t.question_id END) AS recommended,
+                    FALSE AS simulated,COUNT(DISTINCT CASE WHEN a.id IS NULL THEN r.id END) AS pending
+                FROM baseline_report b JOIN monitor_task t ON t.batch_id=b.batch_id
+                    AND t.enterprise_id=b.enterprise_id AND t.brand_id=b.brand_id
+                JOIN platform_channel c ON c.id=t.channel_id JOIN platform p ON p.id=c.platform_id
+                LEFT JOIN monitor_result r ON r.task_id=t.id AND r.enterprise_id=t.enterprise_id AND r.brand_id=t.brand_id
+                LEFT JOIN result_assessment a ON a.result_id=r.id AND a.rule_version=?
+                WHERE b.enterprise_id=? AND b.brand_id=? AND b.rule_version=? AND c.source_layer='API'
+                  AND b.created_at>=CURRENT_DATE()-INTERVAL 29 DAY AND b.created_at<CURRENT_DATE()+INTERVAL 1 DAY
+                GROUP BY DATE(b.created_at),p.id,p.name ORDER BY day DESC,p.name
+                """).params(review,enterprise,brand,capture).query(MonitoringTrendRow.class).list();
+    }
+
     public List<MonitoringTrendRow> trends(long enterpriseId, long brandId, String ruleVersion) {
         return db.sql("""
                 SELECT DATE(r.captured_at) AS day,p.name AS platform,r.source_layer,
                     COUNT(DISTINCT t.question_id) AS samples,
                     COUNT(DISTINCT CASE WHEN a.mentioned THEN t.question_id END) AS mentioned,
-                    COUNT(DISTINCT CASE WHEN a.recommended THEN t.question_id END) AS recommended
+                    COUNT(DISTINCT CASE WHEN a.recommended THEN t.question_id END) AS recommended,
+                    TRUE AS simulated,0 AS pending
                 FROM monitor_result r JOIN monitor_task t ON t.id=r.task_id AND t.enterprise_id=r.enterprise_id
                      AND t.brand_id=r.brand_id
                 JOIN platform_channel c ON c.id=t.channel_id JOIN platform p ON p.id=c.platform_id

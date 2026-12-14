@@ -26,6 +26,8 @@ import com.geomonitor.report.repository.projection.ReportCitationRow;
 import com.geomonitor.security.service.AuthService;
 import com.geomonitor.security.service.AuthService.Viewer;
 
+import static com.geomonitor.common.constants.MonitoringConstants.API_RULE_VERSION;
+import static com.geomonitor.common.constants.MonitoringConstants.REVIEW_VERSION;
 import static com.geomonitor.common.constants.MonitoringConstants.SIMULATION_RULE_VERSION;
 
 /** 报告查询、证据回查及缺口登记，统一校验报告归属。 */
@@ -75,7 +77,9 @@ public class ReportService {
 
     public List<MonitoringTrendRow> trends(Viewer actor, long brandId) {
         brandAccess.requireBrand(actor, brandId);
-        return repository.trends(actor.enterpriseId(), brandId, SIMULATION_RULE_VERSION);
+        var rows = new java.util.ArrayList<>(repository.apiTrends(actor.enterpriseId(),brandId,API_RULE_VERSION,REVIEW_VERSION));
+        rows.addAll(repository.trends(actor.enterpriseId(), brandId, SIMULATION_RULE_VERSION));
+        return rows;
     }
 
     public List<MonitoringGap> gaps(Viewer actor, long brandId, long reportId) {

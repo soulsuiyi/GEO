@@ -48,7 +48,7 @@ const requestDuration = milliseconds => milliseconds == null ? '未记录耗时'
         </div>
       </li>
     </ul>
-    <p class="capture-summary-note">{{ evidence.length ? '真实回答已保存，指标待核验。' : '本批次暂无成功回答。' }}</p>
+    <p class="capture-summary-note">{{ evidence.length ? '已保存回答原文。下方按平台展示核验进度和评分。' : '本批次暂无成功回答。' }}</p>
   </section>
   <ChannelComparisonWorkspace v-if="isApiReport" :key="brand + ':' + detail.id" :brand-id="brand"
     :api-report="detail" :api-evidence="evidence" :web-batches="webBatches" :config="config" />

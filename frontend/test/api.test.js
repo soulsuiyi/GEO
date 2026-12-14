@@ -61,3 +61,12 @@ test('异步 API 进度和控制均绑定当前品牌与批次', async () => {
     assert.equal(data.url, '/brands/18/monitoring/api-batches/46/' + action)
   }
 })
+
+test('真实报告分析与核验限定品牌、报告和回答', async () => {
+  const api = monitoringApi(8, config)
+  const url = '/brands/8/monitoring/reports/36'
+  assert.equal((await api.analysis(36)).data.url, url + '/analysis')
+  const { data } = await api.review(36, 22, { mentioned: false, recommended: false, facts: {}, citations: {} })
+  assert.equal(data.method, 'put')
+  assert.equal(data.url, url + '/results/22/review')
+})

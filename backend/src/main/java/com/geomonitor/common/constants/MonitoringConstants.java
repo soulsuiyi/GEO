@@ -12,5 +12,8 @@ public final class MonitoringConstants {
     /** 真实 API 已采集、待正式判定的报告口径。 */
     public static final String API_RULE_VERSION = "API-CAPTURE-V1";
 
+    /** 全量分母、人工判定的 API 报告评分口径。 */
+    public static final String REVIEW_VERSION = "API-REVIEW-V1";
+
     private MonitoringConstants() {}
 }

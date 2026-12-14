@@ -117,6 +117,15 @@ public class AsyncBatchSmoke {
                 CROSS JOIN JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(n INT PATH '$')) x
                 CROSS JOIN JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(n INT PATH '$')) y WHERE b.id=?
                 """).param(brand).update();
+        String knowledge = "/brands/"+brand+"/knowledge";
+        long fact = call("POST",knowledge,token,Map.of("factContent","Fixture fact",
+                "evidenceUrl","https://example.org/fact"),201).get("id").asLong();
+        String revisions = knowledge+"/"+fact+"/revisions";
+        long revision = call("GET",revisions,token,null,200).get(0).get("id").asLong();
+        call("POST",revisions+"/"+revision+"/submit",token,null,204);
+        call("POST",revisions+"/"+revision+"/review",token,Map.of("decision","APPROVED","reason","fixture"),204);
+        db.sql("INSERT INTO question_fact SELECT enterprise_id,brand_id,id,? FROM question WHERE brand_id=? ORDER BY id LIMIT 2")
+                .params(fact,brand).update();
         var ids = db.sql("SELECT id FROM platform WHERE code IN ('DEEPSEEK','QWEN')").query(Long.class).list();
         String platforms = "/platform/collection/platforms";
         var channel = db.sql("SELECT platform_id,id FROM platform_channel WHERE adapter_code='DEEPSEEK_API'")
@@ -168,6 +177,7 @@ public class AsyncBatchSmoke {
         long report = done.get("reportId").asLong();
         var detail = call("GET",base+"/reports/"+report,token,null,200);
         check(JSON.readTree(detail.get("metricsSnapshot").asText()).size()==2,"platform aggregation");
+        verifyReview(db,base,report,revision,token,outside,other);
         rejectDeep = true;
         long partial = call("POST",base+"/diagnoses",token,Map.of("questionLimit",1,"platformIds",ids),201)
                 .get("batchId").asLong();
@@ -177,6 +187,9 @@ public class AsyncBatchSmoke {
             if (done.path("reportId").asLong()>0) break;
         }
         check("PARTIAL".equals(done.path("status").asText()), "expected partial " + done);
+        var partialMetrics = call("GET",base+"/reports/"+done.get("reportId").asLong()+"/analysis",token,null,200);
+        check(partialMetrics.get("platforms").size()==2 && partialMetrics.findValues("failed").stream()
+                .anyMatch(v -> v.asInt()==1), "failed platform retained");
         var failure = call("GET",base+"/reports/"+done.get("reportId").asLong()+"/failures",token,null,200).get(0);
         check(failure.get("retryCount").asInt()==1 && failure.get("attempts").size()==2
                 && failure.get("attempts").get(1).get("durationMs").asInt()>0
@@ -195,5 +208,50 @@ public class AsyncBatchSmoke {
 
         var cancelled = call("GET",jobs+"?monitoring=true",token,null,200).get(0);
         check(cancelled.path("status").asText().equals("CANCELLED") && cancelled.path("reportId").asLong()==0,"cancel");
+    }
+
+    private static void verifyReview(JdbcClient db,String base,long report,long revision,String token,
+                                     String outside,long other) throws Exception {
+        String path = base+"/reports/"+report;
+        long result = db.sql("""
+                SELECT r.id FROM monitor_result r JOIN monitor_task t ON t.id=r.task_id
+                JOIN platform_channel c ON c.id=t.channel_id WHERE c.adapter_code='DEEPSEEK_API'
+                ORDER BY t.question_id LIMIT 1
+                """).query(Long.class).single();
+        db.sql("""
+                INSERT INTO monitor_citation(result_id,sequence_no,source_url,cited_snippet,origin)
+                VALUES (?,1,'https://example.org','test','MODEL_TEXT'),(?,2,'https://example.org/b','test','API_STRUCTURED')
+                """).params(result,result).update();
+        String endpoint = path+"/results/"+result+"/review";
+        var request = Map.of("mentioned",true,"recommended",true,"facts",Map.of(revision,"CORRECT"),
+                "citations",Map.of(1,"VALID",2,"PENDING"));
+        call("GET",path+"/analysis",outside,null,404);
+        call("PUT","/brands/"+other+"/monitoring/reports/"+report+"/results/"+result+"/review",token,request,404);
+        call("PUT",endpoint,token,Map.of("mentioned",true,"recommended",false,"facts",Map.of(),
+                "citations",Map.of(1,"VALID",2,"PENDING")),400);
+        call("POST","/members",token,Map.of("loginName","reviewtester","password",PASSWORD,"role","REVIEWER"),201);
+        call("POST","/members",token,Map.of("loginName","viewtester","password",PASSWORD,"role","VIEWER"),201);
+        call("PUT",endpoint,login("viewtester"),request,403);
+        call("PUT",endpoint,login("reviewtester"),request,204);
+        call("PUT",endpoint,token,request,409);
+        var response = call("GET",path+"/analysis",token,null,200);
+        var metrics = response.get("platforms");
+        var row = metrics.get(0).path("citations").asInt()==2 ? metrics.get(0):metrics.get(1);
+        check(row.get("questions").asInt()==100 && row.get("mentionRate").asDouble()==1
+                && row.get("accuracy").asDouble()==50 && row.get("validity").asDouble()==50
+                && row.get("pending").asInt()==99 && row.get("pendingFacts").asInt()==1
+                && row.get("pendingCitations").asInt()==1 && row.get("score").asInt()==35,"metrics "+row);
+        check(metrics.get(0).get("score").isNull() || metrics.get(1).get("score").isNull(),"missing citations");
+        check(call("GET",path+"/results",token,null,200).toString().contains("VALID"),"citation status");
+        var trends = call("GET",base+"/trends",token,null,200);
+        check(trends.size()==2 && trends.findValues("mentioned").stream().mapToInt(JsonNode::asInt).sum()==1,
+                "API trends");
+        var review = java.util.stream.StreamSupport.stream(response.get("reviews").spliterator(),false)
+                .filter(v -> v.get("resultId").asLong()==result).findFirst().orElseThrow();
+        call("PUT",endpoint,token,Map.of("mentioned",true,"recommended",false,"facts",Map.of(revision,"INCORRECT"),
+                "citations",Map.of(1,"INVALID",2,"VALID"),"previousReview",review.get("reviewedAt")),204);
+        check(db.sql("SELECT COUNT(*) FROM operation_audit WHERE object_type='MONITOR_RESULT' AND object_id=?")
+                .param(result).query(Integer.class).single()==2,"review audit");
+        System.out.println("REVIEW_OK");
     }
 }

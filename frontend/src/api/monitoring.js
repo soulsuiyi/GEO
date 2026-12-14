@@ -16,6 +16,8 @@ export function monitoringApi(brand, config) {
     ]),
     report: id => Promise.all(['', '/results', '/gaps', '/failures']
       .map(suffix => request.get(reports + '/' + id + suffix, config))),
+    analysis: id => request.get(reports + '/' + id + '/analysis', config),
+    review: (id, result, data) => request.put(reports + '/' + id + '/results/' + result + '/review', data, config),
     addGap: (id, data) => request.post(reports + '/' + id + '/gaps', data, config),
     trends: () => request.get(base + '/trends', config),
     diagnose: data => request.post(base + '/diagnoses', data, execution),
